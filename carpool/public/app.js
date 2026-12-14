@@ -77,6 +77,11 @@ ${input("pin", create ? "Choose a unique 4-digit PIN" : "4-digit PIN", 'type=pas
 async function init() {
   user = await api("me");
   if (!user) return;
+  day =
+    /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(sessionStorage.travelDay) &&
+    sessionStorage.travelDay >= today()
+      ? sessionStorage.travelDay
+      : today();
   localStorage.member = "yes";
   $("account").innerHTML =
     '<button class="link" onclick="logout()">Log out</button>';
@@ -84,6 +89,7 @@ async function init() {
 }
 async function logout() {
   await api("logout");
+  sessionStorage.removeItem("travelDay");
   auth(false);
 }
 document.onsubmit = async (e) => {
@@ -97,25 +103,40 @@ document.onsubmit = async (e) => {
     for (const key of ["avatar", "photo"])
       if (b[key]) b[key] = await resize(b[key]);
     if (f.id === "create") b.live = e.submitter.value === "publish";
-    if (!(await api(f.id, b))) return;
+    const saved = await api(f.id, b);
+    if (!saved) return;
     if (f.id === "create") {
+      user.car = saved.car;
       day = b.day;
+      sessionStorage.travelDay = day;
       page("mine");
     } else init();
   } finally {
     f.busy = false;
   }
 };
+function carFields() {
+  return `<h2>Car details</h2>
+${input("make", "Car make & model", 'placeholder="Toyota Corolla"')}
+${input("plate", "Registration number")}
+<label>Trim<select name="trim"><option>Petrol</option><option>Diesel</option><option>EV</option></select></label>
+${upload("photo", "Add car photo")}`;
+}
+function changeCar() {
+  $("vehicle").innerHTML = carFields();
+  for (const k of ["make", "plate", "trim"])
+    document.querySelector("[name=" + k + "]").value = user.car[k];
+  $("vehicle").insertAdjacentHTML(
+    "beforeend",
+    "<small>Saving this ride replaces your saved car and photo for future trips.</small>",
+  );
+}
 function page(tab) {
   revision++;
   $("err").textContent = "";
   view.innerHTML = `<nav>${["find", "share", "mine"].map((k, i) => '<button class="' + (tab === k ? "on" : "") + '" onclick="page(\'' + k + "')\">" + ["Find a Ride", "Share a Ride", "My rides"][i] + "</button>").join("")}</nav>`;
   if (tab === "share") {
-    view.innerHTML += `<h1>Share a Ride</h1><form id="create"><h2>Car details</h2>
-${input("make", "Car make & model", 'placeholder="Toyota Corolla"')}
-${input("plate", "Registration number")}
-<label>Trim<select name="trim"><option>Petrol</option><option>Diesel</option><option>EV</option></select></label>
-${upload("photo", "Add car photo")}<h2>Trip details</h2>
+    view.innerHTML += `<h1>Share a Ride</h1><form id="create"><div id="vehicle">${user.car ? `<section><b>${safe(user.car.make)}</b><small>${safe(user.car.plate)} · ${user.car.trim}</small><button type="button" onclick="changeCar()">Change car</button></section>` : carFields()}</div><h2>Trip details</h2>
 ${input("start", "Starting point") + input("end", "Destination")}
 <div class="row">${input("day", "Date", 'type=date min="' + today() + '" value="' + day + '"') + input("time", "Start time", "type=time")}</div>
 ${input("seats", "Passenger seats (excluding driver)", "type=number min=1 max=12 value=3")}
@@ -123,31 +144,55 @@ ${input("seats", "Passenger seats (excluding driver)", "type=number min=1 max=12
   } else {
     view.innerHTML +=
       tab === "find"
-        ? `<h1>Hi, ${safe(user.name.split(" ")[0])}</h1><p>When are you travelling?</p><input aria-label="Travel date" type="date" min="${today()}" value="${day}" onchange="if(this.value && this.validity.valid){day=this.value;list('find')}else this.value=day"><h2>Available rides</h2>`
-        : "<h1>My rides</h1><p>Select a ride to manage its visibility.</p>";
+        ? `<h1>Hi, ${safe(user.name.split(" ")[0])}</h1><p>When are you travelling?</p><input aria-label="Travel date" type="date" min="${today()}" value="${day}" onchange="if(this.value && this.validity.valid){day=this.value;sessionStorage.travelDay=day;loadRides('find')}else this.value=day"><h2>Available rides</h2>`
+        : "<h1>My rides</h1><p>Your bookings and the rides you share.</p>";
     view.innerHTML += '<div id="results" aria-live="polite"></div>';
-    list(tab);
+    loadRides(tab);
   }
   window.scrollTo(0, 0);
 }
-async function list(tab) {
+async function loadRides(tab) {
   const r = ++revision;
   $("results").textContent = "Loading…";
-  const rows = await api(tab, { day });
+  let rows;
+  try {
+    rows = await api(tab, { day });
+  } catch (e) {
+    if (r === revision)
+      $("results").textContent = "Could not load rides. Please refresh.";
+    return;
+  }
   if (r !== revision || !rows) return;
   $("results").innerHTML =
     rows
-      .map(({ id, details: d, avatar, name, live, mine, version }) => {
+      .map(({ id, details: d, avatar, name, live, mine, booked, version }) => {
         const time = new Date(d.day + "T" + d.time);
         return `<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
 <div><b>${safe(name)}</b><small>${safe(d.make)} (${safe(d.plate)}) · ${d.trim}</small></div></div>
 <aside><small>Starting point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
-<div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats} seat${d.seats === 1 ? "" : "s"}</mark></div>
+<div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " seat left" : " seats left") : "Full · 0 seats"}</mark></div>
 ${d.photo ? '<details><summary>Car photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
+${booked ? '<p style="margin:16px 0 0"><b>Seat booked</b>' + (live ? "" : " · Driver unpublished this ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View ride &amp; book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<button class="primary" onclick="bookSeat(this,${id})">Book a Seat</button></details>` : ""}
 ${mine ? "<details><summary>" + (live ? "Published" : "Unpublished") + ' · Manage ride</summary><button onclick="toggleRide(' + id + "," + version + ')">' + (live ? "Unpublish" : "Publish") + "</button></details>" : ""}</article>`;
       })
       .join("") ||
-    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No rides for this date" : "No rides yet"}</h2><p>${tab === "find" ? "Try another day or offer a ride." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">Share a Ride</button></section>`;
+    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No rides for this date" : "No rides yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + ". Post your own ride for this day." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">${tab === "find" ? "Post a Ride" : "Share a Ride"}</button></section>`;
+}
+view.addEventListener("click", (e) => {
+  if (e.target.closest("details,button")) return;
+  const panel = e.target.closest("article")?.querySelector(".booking");
+  if (panel) panel.open = !panel.open;
+});
+async function bookSeat(button, id) {
+  const current = revision;
+  button.disabled = true;
+  $("err").textContent = "";
+  try {
+    await api("book", { id });
+  } finally {
+    button.disabled = false;
+    if (current === revision) await loadRides("find");
+  }
 }
 async function toggleRide(id, version) {
   if (await api("toggle", { id, version })) page("mine");
