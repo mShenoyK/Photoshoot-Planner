@@ -32,15 +32,34 @@ await query(
 await query(
   "create index if not exists rides_owner_latest on rides(owner,id desc)",
 );
+await query(
+  "alter table members add column if not exists core boolean not null default false",
+);
+await query(
+  "alter table rides add column if not exists restricted boolean not null default false",
+);
+await query(
+  "create table if not exists app_admin(singleton boolean primary key check(singleton), member_id int references members)",
+);
+// Snapshot the initial assignment only once, even if the match is missing or ambiguous.
+await query(
+  `insert into app_admin(singleton,member_id)
+select true,case when count(*)=1 then min(id) end from members where lower(trim(name))=lower($1)
+on conflict do nothing`,
+  "Mohith",
+);
 const app = express();
 if (RENDER) app.set("trust proxy", 1);
 app.use(express.static("public"));
 app.get("/health", async (_, res) => {
-  await query("select 1");
+  const [state] = await query(
+    "select member_id is not null as ready from app_admin",
+  );
+  res.set("X-Admin-Configured", String(state.ready));
   res.send("ok");
 });
 app.use(
-  ["/login", "/register"],
+  ["/login", "/register", "/reset"],
   rateLimit({
     windowMs: 900000,
     limit: 8,
@@ -62,10 +81,20 @@ const vehicle = z.object({
 const trip = z.object({
   day: z.iso.date(),
   time: z.iso.time({ precision: -1 }),
-  start: field,
-  end: field,
+  start: z.enum(["Udupi - Jodukatte", "Udupi - Kinnimulky"]),
+  end: z.literal("Infosys Nethra (Mudipu)"),
   seats: z.coerce.number().int().min(1).max(12),
 });
+function pinHash(value: unknown) {
+  return createHmac("sha256", PIN_SECRET!)
+    .update(
+      z
+        .string()
+        .regex(/^\d{4}$/)
+        .parse(value),
+    )
+    .digest("hex");
+}
 app.post("/:action", async (req, res) => {
   res.set("Cache-Control", "no-store");
   const fail = (error: string, status = 400) =>
@@ -77,14 +106,7 @@ app.post("/:action", async (req, res) => {
     req.headers.cookie?.match(/(?:^|; )sid=([a-f0-9]{64})/)?.[1] || "";
   try {
     if (a === "login" || a === "register") {
-      const hash = createHmac("sha256", PIN_SECRET!)
-        .update(
-          z
-            .string()
-            .regex(/^\d{4}$/)
-            .parse(b.pin),
-        )
-        .digest("hex");
+      const hash = pinHash(b.pin);
       const [user] =
         a === "register"
           ? await query(
@@ -118,10 +140,56 @@ app.post("/:action", async (req, res) => {
       return res.json({});
     }
     const [user] = await query(
-      "select id,name,avatar from members join sessions on member=id where token=$1 and expires>now()",
+      "select id,name,avatar,core,exists(select 1 from app_admin where member_id=id) as admin from members join sessions on member=id where token=$1 and expires>now()",
       token,
     );
     if (!user) return fail("Please sign in.", 401);
+    if (["users", "membership", "reset"].includes(a)) {
+      if (!user.admin) return fail("Admin access required.", 403);
+      if (a === "users")
+        return res.json(
+          await query(
+            `select id,name,core,exists(select 1 from sessions where member=id and expires>now()) as active from members order by lower(name),id`,
+          ),
+        );
+      const id = z.int().positive().parse(b.id);
+      if (a === "membership") {
+        const core = z.boolean().parse(b.core);
+        const rows = await query(
+          `with changed as (
+          update members set core=$2 where id=$1 returning id
+        ), cleanup as (
+          update rides set passengers=array_remove(passengers,$1),live=case when owner=$1 then false else live end,version=version+1
+          where restricted and not $2 and (owner=$1 or $1=any(passengers)) and exists(select 1 from changed)
+        ) select id from changed`,
+          id,
+          core,
+        );
+        return rows.length ? res.json({}) : fail("Account not found.");
+      }
+      if (id === user.id) return fail("Select another account.");
+      const [admin] = await query(
+        "select id from members where id=$1 and pin=$2",
+        user.id,
+        pinHash(b.current),
+      );
+      if (!admin) return fail("Check your admin PIN.", 403);
+      try {
+        const rows = await query(
+          `with changed as (
+          update members set pin=$2 where id=$1 and pin<>$2 returning id
+        ), revoked as (delete from sessions where member in(select id from changed))
+        select id from changed`,
+          id,
+          pinHash(b.pin),
+        );
+        return rows.length ? res.json({}) : fail("Choose a different PIN.");
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505")
+          return fail("Choose a different PIN.");
+        throw error;
+      }
+    }
     if (a === "me" || a === "create") {
       // A driver's most recently saved ride supplies their car, including pre-upgrade listings.
       const [last] = await query(
@@ -130,12 +198,18 @@ app.post("/:action", async (req, res) => {
       );
       const car = last ? vehicle.parse(last.details) : null;
       if (a === "me") return res.json({ ...user, car });
+      const restricted =
+        z.enum(["everyone", "core"]).default("everyone").parse(b.audience) ===
+        "core";
+      if (restricted && !user.core)
+        return fail("Only Core members can share with the Core group.", 403);
       const selected = b.make === undefined && car ? car : vehicle.parse(b);
       await query(
-        "insert into rides(owner,details,live) values($1,$2,$3)",
+        "insert into rides(owner,details,live,restricted) values($1,$2,$3,$4)",
         user.id,
         JSON.stringify({ ...selected, ...trip.parse(b) }),
         z.boolean().parse(b.live),
+        restricted,
       );
       return res.json({ car: selected });
     }
@@ -143,7 +217,7 @@ app.post("/:action", async (req, res) => {
       // PostgreSQL rechecks all predicates after waiting for a concurrent row update.
       const rows = await query(
         `update rides set passengers=array_append(passengers,$1::int)
-where id=$2 and live and owner<>$1 and not ($1=any(passengers))
+where id=$2 and (not restricted or (select core from members where id=$1)) and live and owner<>$1 and not ($1=any(passengers))
 and cardinality(passengers)<(details->>'seats')::int returning id`,
         user.id,
         z.int().positive().parse(b.id),
@@ -155,17 +229,17 @@ and cardinality(passengers)<(details->>'seats')::int returning id`,
     if (a === "find" || a === "mine")
       return res.json(
         await query(
-          `select r.id,jsonb_set(details,'{seats}',to_jsonb((details->>'seats')::int-cardinality(passengers))) as details,
+          `select r.id,restricted,jsonb_set(details,'{seats}',to_jsonb((details->>'seats')::int-cardinality(passengers))) as details,
 array(select passenger.name from unnest(r.passengers) with ordinality as seat(member_id,pos)
   join members passenger on passenger.id=seat.member_id order by seat.pos) as confirmed,
-$1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine from rides r join members m on owner=m.id where ${a === "mine" ? "(owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by details->>'day' ${a === "mine" ? "desc" : "asc"},details->>'time'`,
+$1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine from rides r join members m on owner=m.id where (not restricted or (select core from members where id=$1)) and ${a === "mine" ? "(owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by details->>'day' ${a === "mine" ? "desc" : "asc"},details->>'time'`,
           user.id,
           ...(a === "mine" ? [] : [z.iso.date().parse(b.day)]),
         ),
       );
     if (a === "toggle") {
       const rows = await query(
-        "update rides set live=not live, version=version+1 where id=$1 and owner=$2 and version=$3 returning id",
+        "update rides set live=not live, version=version+1 where id=$1 and owner=$2 and (not restricted or (select core from members where id=$2)) and version=$3 returning id",
         z.int().parse(b.id),
         user.id,
         z.int().parse(b.version),

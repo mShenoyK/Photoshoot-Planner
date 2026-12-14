@@ -24,11 +24,11 @@ try {
   for (const [k, v] of Object.entries({
     make: "Toyota",
     plate: "TEST",
-    start: "Station",
-    end: "Park",
+
     time: "23:59",
   }))
     await fill(k, v);
+  await p.selectOption("[name=start]", "Udupi - Jodukatte");
   await click("Publish ride");
   await p.waitForSelector("summary");
   await click("Find a Ride");
@@ -44,11 +44,11 @@ try {
   assert.equal(await p.locator("[name=make]").count(), 0);
   for (const [k, v] of Object.entries({
     day,
-    start: "Station",
-    end: "Park",
+
     time: "23:59",
   }))
     await fill(k, v);
+  await p.selectOption("[name=start]", "Udupi - Jodukatte");
   await click("Publish ride");
   await p.locator("article").nth(1).waitFor();
   const call = async (ctx, action, data) =>
@@ -133,6 +133,61 @@ try {
     .waitFor();
   await click("Find a Ride");
   await p.getByText("No rides for this date").waitFor();
+  if (process.env.TEST_ADMIN_PIN) {
+    const admin = await browser.newPage();
+    admin.setDefaultTimeout(4500);
+    await admin.goto("http://localhost:3000");
+    await admin.getByText("Log in").click();
+    await admin.fill("[name=pin]", process.env.TEST_ADMIN_PIN);
+    await admin.click(".primary");
+    await admin.getByText("Admin", { exact: true }).click();
+    await admin.getByText("Test Driver", { exact: true }).waitFor();
+    const driver = p.context();
+    assert.equal((await call(driver, "users", {})).status(), 403);
+    const users = await (await call(admin.context(), "users", {})).json();
+    const target = users.find((u) => u.name === "Ana & Jo");
+    const member = async (core) =>
+      assert.ok(
+        (
+          await call(admin.context(), "membership", { id: target.id, core })
+        ).ok(),
+      );
+    await admin
+      .locator("article")
+      .filter({ hasText: "Test Driver" })
+      .getByText("Add to Core")
+      .click();
+    await admin.getByText("Member added.").waitFor();
+    await member(true);
+    await click("Share a Ride");
+    await p.selectOption("[name=audience]", "core");
+    await p.selectOption("[name=start]", "Udupi - Kinnimulky");
+    await fill("time", "07:00");
+    await click("Publish ride");
+    await p.getByText("Core group only").waitFor();
+    const find = async (ctx) => (await call(ctx, "find", { day })).json();
+    const [privateRide] = await find(riders[0]);
+    assert.ok(privateRide.restricted);
+    assert.deepEqual(await find(riders[1]), []);
+    assert.equal(
+      (await call(riders[1], "book", { id: privateRide.id })).status(),
+      409,
+    );
+    assert.ok((await call(riders[0], "book", { id: privateRide.id })).ok());
+    await member(false);
+    assert.deepEqual(await find(riders[0]), []);
+    assert.equal((await find(driver))[0].details.seats, 3);
+    const card = admin.locator("article").filter({ hasText: "Ana & Jo" });
+    await card.locator("summary").click();
+    await card.locator("[name=current]").fill(process.env.TEST_ADMIN_PIN);
+    for (const k of ["pin", "repeat"])
+      await card.locator("[name=" + k + "]").fill("4466");
+    await card.locator(".primary").click();
+    await admin.getByText(/PIN reset[.]/).waitFor();
+    assert.equal((await call(riders[0], "me", {})).status(), 401);
+    assert.ok((await call(riders[0], "login", { pin: "4466" })).ok());
+    console.log("Admin, reset and Core checks passed");
+  }
   console.log("Mobile smoke passed");
 } finally {
   await browser.close();

@@ -85,6 +85,11 @@ async function init() {
   localStorage.member = "yes";
   $("account").innerHTML =
     '<button class="link" onclick="logout()">Log out</button>';
+  if (user.admin)
+    $("account").insertAdjacentHTML(
+      "afterbegin",
+      '<button class="link" onclick="adminPage()">Admin</button> &nbsp; ',
+    );
   page("find");
 }
 async function logout() {
@@ -97,6 +102,13 @@ document.onsubmit = async (e) => {
   const f = e.target,
     b = Object.fromEntries(new FormData(f));
   $("err").textContent = "";
+  if (f.classList.contains("reset")) {
+    b.id = Number(b.id);
+    if (b.pin !== b.repeat) throw Error("New PINs must match.");
+    if (await api("reset", { id: b.id, current: b.current, pin: b.pin }))
+      await adminPage("PIN reset. Share the new PIN privately.");
+    return;
+  }
   if (f.busy) return;
   f.busy = true;
   try {
@@ -131,13 +143,59 @@ function changeCar() {
     "<small>Saving this ride replaces your saved car and photo for future trips.</small>",
   );
 }
-function page(tab) {
+async function adminPage(message = "") {
+  const ticket = ++revision;
+  $("err").textContent = "";
+  const users = await api("users");
+  if (!users || ticket !== revision) return;
+  const count = users.filter((u) => u.core).length;
+  view.innerHTML = `<button class="link" onclick="page('find')">← Back to rides</button>
+  <h1>Admin</h1><p role="status">${safe(message)}</p>
+  <h2>Core group · ${count}</h2><p>${count ? "Only Core members can post and see Core rides." : "Add the first member to create the Core group."} Include yourself to share Core rides.</p>
+  <h2>Users · ${users.filter((u) => u.active).length} active of ${users.length}</h2><small>Active means a login session is still valid.</small>
+  ${users
+    .map(
+      (u) => `<article><b>${safe(u.name)} ${u.id === user.id ? "(you)" : ""}</b>
+  <small>Account #${u.id} · ${u.active ? "Active" : "Signed out"} · ${u.core ? "Core member" : "Outside Core"}</small>
+  <button onclick="membership(${u.id},${!u.core})">${u.core ? "Remove from Core" : "Add to Core"}</button>
+  ${
+    u.id === user.id
+      ? ""
+      : `<details><summary>Reset PIN</summary><form class="reset">
+  <small>Verify this user’s identity first. Resetting signs them out on all devices.</small>
+  <input type="hidden" name="id" value="${u.id}">
+  ${["Your admin PIN", "New PIN for this user", "Repeat new PIN"].map((title, i) => `<label>${title}<input required type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" name="${["current", "pin", "repeat"][i]}"></label>`).join("")}
+  <button class="primary">Reset PIN and sign out user</button></form></details>`
+  }
+  </article>`,
+    )
+    .join("")}`;
+  window.scrollTo(0, 0);
+}
+async function membership(id, core) {
+  if (
+    !core &&
+    !confirm(
+      "Remove this member? Their Core rides will be unpublished and their seats on other Core rides released.",
+    )
+  )
+    return;
+  if (await api("membership", { id, core }))
+    await adminPage(core ? "Member added." : "Member removed.");
+}
+async function page(tab) {
   revision++;
   $("err").textContent = "";
   view.innerHTML = `<nav>${["find", "share", "mine"].map((k, i) => '<button class="' + (tab === k ? "on" : "") + '" onclick="page(\'' + k + "')\">" + ["Find a Ride", "Share a Ride", "My rides"][i] + "</button>").join("")}</nav>`;
   if (tab === "share") {
+    const ticket = revision;
+    const profile = await api("me");
+    if (!profile || ticket !== revision) return;
+    user = profile;
     view.innerHTML += `<h1>Share a Ride</h1><form id="create"><div id="vehicle">${user.car ? `<section><b>${safe(user.car.make)}</b><small>${safe(user.car.plate)} · ${user.car.trim}</small><button type="button" onclick="changeCar()">Change car</button></section>` : carFields()}</div><h2>Trip details</h2>
-${input("start", "Starting point") + input("end", "Destination")}
+<label>Starting point<select name="start" required><option value="">Choose a starting point</option><option>Udupi - Jodukatte</option><option>Udupi - Kinnimulky</option></select></label>
+<label>Destination<input name="end" readonly value="Infosys Nethra (Mudipu)"></label>
+${user.core ? '<label>Share with<select name="audience" required><option value="">Choose who can see this ride</option><option value="core">Core group only</option><option value="everyone">Everyone</option></select></label>' : "<small>Shared with everyone when published.</small>"}
 <div class="row">${input("day", "Date", 'type=date min="' + today() + '" value="' + day + '"') + input("time", "Start time", "type=time")}</div>
 ${input("seats", "Passenger seats (excluding driver)", "type=number min=1 max=12 value=3")}
 <button class="primary" value="publish">Publish ride</button><button value="draft">Save unpublished</button></form>`;
@@ -174,13 +232,14 @@ async function loadRides(tab) {
           live,
           mine,
           booked,
+          restricted,
           confirmed,
           version,
         }) => {
           const time = new Date(d.day + "T" + d.time);
           return `<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
 <div><b>${safe(name)}</b><small>${safe(d.make)} (${safe(d.plate)}) · ${d.trim}</small></div></div>
-<aside><small>Starting point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
+${restricted ? "<small><b>Core group only</b></small>" : ""}<aside><small>Starting point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
 <div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " seat left" : " seats left") : "Full · 0 seats"}</mark></div>
 ${confirmed.length ? `<div class="roster"><b>Confirmed passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
 ${d.photo ? '<details><summary>Car photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
