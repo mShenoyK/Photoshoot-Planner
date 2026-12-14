@@ -58,29 +58,29 @@ try {
     await fill(k, v);
   await choose("start", "Udupi - Jodukatte");
   assert.equal(await p.inputValue("[name=time]"), "06:30");
-  await click("Publish ride");
+  await click("Publish Ride");
   await p.waitForSelector("summary");
-  await click("Find a Ride");
+  await click("Find a ride");
   await p.waitForSelector("article");
   assert(await p.evaluate(() => document.documentElement.scrollWidth <= 375));
   if (process.env.TEST_ADMIN_PIN) await p.reload();
   else {
-    await click("Log out");
+    await click("Log Out");
     await fill("pin", "0123");
     await p.click(".primary");
   }
   await calendar(p);
   await p.waitForSelector("article");
-  await click("Share a Ride");
+  await click("Share a ride");
   await p.getByText("Toyota").waitFor();
   assert.equal(await p.locator("[name=make]").count(), 0);
-  await click("Change car");
+  await click("Change Car");
   assert.equal(await p.locator("[data-key=trim] span").textContent(), "Diesel");
   await choose("trim", "EV");
 
   await choose("start", "Udupi - Jodukatte");
   assert.equal(await p.inputValue("[name=time]"), "06:30");
-  await click("Publish ride");
+  await click("Publish Ride");
   await p.locator("article").nth(1).waitFor();
   await p.locator("article").filter({ hasText: "TEST) · EV" }).waitFor();
   const call = async (ctx, action, data) =>
@@ -163,7 +163,7 @@ try {
   await p.click("[data-key=time]");
   await p.getByRole("group", { name: "Hour" }).getByText("08").click();
   await p.locator("dialog .primary").click();
-  await click("Save changes");
+  await click("Save Changes");
   await fullRide.getByText("Udupi - Kinnimulky").waitFor();
   const [updated] = await (await call(riders[0], "mine", {})).json();
   assert.deepEqual(updated.confirmed, expected);
@@ -174,7 +174,7 @@ try {
     seats: 0,
   });
   assert.equal((await call(p.context(), "modify", patch)).status(), 409);
-  await click("Find a Ride");
+  await click("Find a ride");
   await p
     .locator("article")
     .filter({ hasText: "Full · 0 seats" })
@@ -182,7 +182,7 @@ try {
     .click();
   await click("Unpublish");
   await p.getByText(/Unpublished ·/).waitFor();
-  await click("Find a Ride");
+  await click("Find a ride");
   await p.getByText("4 seats left").waitFor();
   assert.equal(await p.locator("article").count(), 1);
   await p.click("summary");
@@ -191,13 +191,13 @@ try {
     .getByText(/Unpublished ·/)
     .first()
     .waitFor();
-  await click("Find a Ride");
+  await click("Find a ride");
   await p.getByText("No rides for this date").waitFor();
   if (process.env.TEST_ADMIN_PIN) {
     const admin = await browser.newPage();
     admin.setDefaultTimeout(4500);
     await admin.goto("http://localhost:3000");
-    await admin.getByText("Log in").click();
+    await admin.getByText("Log In").click();
     await admin.fill("[name=pin]", process.env.TEST_ADMIN_PIN);
     await admin.click(".primary");
     await admin.getByText("Admin", { exact: true }).click();
@@ -219,7 +219,7 @@ try {
       .click();
     await admin.getByText("Member added.").waitFor();
     await member(true);
-    await click("Share a Ride");
+    await click("Share a ride");
     await choose("audience", "Core group only");
     await choose("start", "Udupi - Kinnimulky");
     assert.equal(await p.inputValue("[name=time]"), "06:35");
@@ -227,7 +227,7 @@ try {
     await p.getByRole("group", { name: "Hour" }).getByText("07").click();
     await p.locator("dialog .primary").click();
     assert.equal(await p.inputValue("[name=time]"), "07:35");
-    await click("Publish ride");
+    await click("Publish Ride");
     await p.getByText("Core group only").waitFor();
     const find = async (ctx) => (await call(ctx, "find", { day })).json();
     const [privateRide] = await find(riders[0]);
