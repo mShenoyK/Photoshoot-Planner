@@ -1,0 +1,23 @@
+databases:
+  - name: tandem-carpool-db
+    plan: free
+    ipAllowList: []
+services:
+  - type: web
+    name: tandem-carpool
+    runtime: node
+    branch: carpool
+    rootDir: carpool
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24.22.3"
+      - key: PIN_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tandem-carpool-db
+          property: connectionString

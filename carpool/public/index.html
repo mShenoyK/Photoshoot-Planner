@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Tandem • Carpool</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      --accent: #076b60;
+      --ink: #132f33;
+      margin: 0;
+      background: #edf5f2;
+      color: var(--ink);
+      font: 16px system-ui;
+    }
+    main {
+      margin: auto;
+      max-width: 510px;
+      background: #fff;
+      min-height: 100dvh;
+      padding: 24px;
+      box-shadow: 0 12px 70px #183f3910;
+    }
+    @media (min-width: 600px) {
+      main {
+        margin: 4vh auto;
+        border-radius: 30px;
+        min-height: 0;
+        padding: 32px;
+      }
+    }
+    header,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+    strong {
+      font-size: 25px;
+      letter-spacing: -1px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    svg {
+      width: 36px;
+    }
+    img {
+      display: block;
+      width: 100%;
+      border-radius: 20px;
+    }
+    h1 {
+      font-size: 29px;
+      letter-spacing: -1px;
+      margin: 22px 0 4px;
+    }
+    h2 {
+      font-size: 19px;
+      letter-spacing: -0.4px;
+      margin: 22px 0 12px;
+    }
+    p,
+    small {
+      color: #587171;
+      line-height: 1.5;
+      margin: 4px 0 18px;
+    }
+    small {
+      display: block;
+      margin: 3px 0;
+      font-size: 13px;
+    }
+    input,
+    select,
+    button {
+      font: inherit;
+      color: inherit;
+      width: 100%;
+      background: white;
+      padding: 13px;
+      border-radius: 13px;
+      border: 1px solid #ceddda;
+      min-width: 0;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      margin: 15px 0 6px;
+      flex: 1;
+      min-width: 0;
+    }
+    input,
+    select {
+      display: block;
+      font-size: 16px;
+      font-weight: 400;
+      margin-top: 7px;
+    }
+    input:focus {
+      outline: 2px solid var(--accent);
+    }
+    button {
+      cursor: pointer;
+      font-weight: 650;
+      color: var(--accent);
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    .primary {
+      color: white;
+      background: var(--accent);
+      border: none;
+      padding: 16px;
+      margin: 16px 0 6px;
+    }
+    .link {
+      border: 0;
+      width: auto;
+      background: none;
+      font-size: 14px;
+      padding: 10px 3px;
+    }
+    footer {
+      text-align: center;
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    nav {
+      background: #e9f3ef;
+      border-radius: 16px;
+      padding: 5px;
+      gap: 4px;
+    }
+    nav button {
+      background: none;
+      border: none;
+      font-size: 14px;
+      padding: 12px 4px;
+    }
+    .on {
+      background: white;
+      box-shadow: 0 2px 5px #2441;
+    }
+    .avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: #def2eb;
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      object-fit: cover;
+      font-size: 21px;
+      flex: none;
+    }
+    .upload {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      color: var(--accent);
+      position: relative;
+    }
+    .upload input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      height: 100%;
+      cursor: pointer;
+      margin: 0;
+    }
+    .upload:focus-within {
+      outline: 2px solid teal;
+    }
+    article,
+    section {
+      padding: 17px;
+      border: 1px solid #dae7e3;
+      border-radius: 20px;
+      margin: 14px 0;
+      overflow-wrap: anywhere;
+      box-shadow: 0 6px 18px #14393009;
+    }
+    aside {
+      margin: 16px 0;
+      border-top: 1px dashed #ceddda;
+      padding-top: 10px;
+    }
+    mark {
+      background: #fff0cc;
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-size: 14px;
+      color: #694518;
+    }
+    summary {
+      cursor: pointer;
+      padding: 12px 0;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    #err {
+      color: #a63121;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    input[type="password"] {
+      letter-spacing: 10px;
+    }
+    input::placeholder {
+      letter-spacing: normal;
+      color: #768786;
+    }
+  </style>
+  <main>
+    <header>
+      <strong
+        ><svg viewBox="0 0 40 40">
+          <rect width="40" height="40" rx="13" fill="#076b60" />
+          <path
+            d="M10 27v-9q0-9 10-9t10 9v9M10 21h20"
+            stroke="white"
+            stroke-width="4"
+            fill="none"
+          />
+          <circle cx="30" cy="28" r="5" fill="#ffbf63" /></svg
+        >Tandem</strong
+      >
+      <div id="account"></div>
+    </header>
+    <div id="screen"></div>
+    <div id="err" role="alert"></div>
+  </main>
+  <script src="app.js"></script>
+</html>
