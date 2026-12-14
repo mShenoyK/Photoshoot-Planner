@@ -109,6 +109,10 @@ document.onsubmit = async (e) => {
       await adminPage("PIN reset. Share the new PIN privately.");
     return;
   }
+  if (f.id === "create")
+    for (const key of ["start", "audience"]) {
+      if (!b[key]) return openPicker(f.querySelector("[data-key=" + key + "]"));
+    }
   if (f.busy) return;
   f.busy = true;
   try {
@@ -183,6 +187,153 @@ async function membership(id, core) {
   if (await api("membership", { id, core }))
     await adminPage(core ? "Member added." : "Member removed.");
 }
+const sheet = document.createElement("dialog");
+sheet.setAttribute("aria-labelledby", "drawerTitle");
+document.body.append(sheet);
+const stops = { "Udupi - Jodukatte": "06:30", "Udupi - Kinnimulky": "06:35" };
+const destination = "Infosys Nethra (Mudipu)";
+const labels = {
+  travel: "Travel date",
+  day: "Date",
+  time: "Start time",
+  start: "Starting point",
+  end: "Destination",
+  audience: "Share with",
+  seats: "Passenger seats",
+};
+const optionsFor = (k) =>
+  ({
+    start: Object.keys(stops),
+    end: [destination],
+    audience: user.core ? ["core", "everyone"] : ["everyone"],
+    seats: ["3", "4", "5", "6"],
+  })[k];
+const pad = (n) => String(n).padStart(2, "0");
+function display(k, v) {
+  if (!v) return "Select";
+  if (k === "travel" || k === "day")
+    return new Date(v + "T12:00").toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  if (k === "time") {
+    const [h, m] = v.split(":");
+    return pad(+h % 12 || 12) + ":" + m + (+h < 12 ? " AM" : " PM");
+  }
+  if (k === "audience") return v === "core" ? "Core group only" : "Everyone";
+  return k === "seats" ? v + " seats" : v;
+}
+function picker(k, v = "") {
+  return `<button class="picker" type="button" data-key="${k}" aria-haspopup="dialog" onclick="openPicker(this)"><small>${labels[k]}</small><span>${display(k, v)}</span></button><input type="hidden" name="${k}" value="${v}">`;
+}
+function openPicker(button) {
+  const k = button.dataset.key,
+    value = button.nextElementSibling.value;
+  function update(el, v) {
+    el.nextElementSibling.value = v;
+    el.querySelector("span").textContent = display(el.dataset.key, v);
+  }
+  function choose(v) {
+    update(button, v);
+    if (k === "start" && value !== v)
+      update(view.querySelector("[data-key=time]"), stops[v]);
+    sheet.close();
+    if (k === "travel") {
+      day = v;
+      sessionStorage.travelDay = v;
+      loadRides("find");
+    }
+  }
+  sheet.innerHTML = `<div class="grip"></div><div class="row"><h2 id="drawerTitle">${labels[k]}</h2><button class="link" onclick="sheet.close()">Cancel</button></div><div id="choices"></div>`;
+  const panel = $("choices");
+  sheet.showModal();
+  sheet.scrollTop = 0;
+  if (k === "travel" || k === "day") {
+    let month = new Date(value.slice(0, 7) + "-01T12:00");
+    function draw() {
+      const y = month.getFullYear(),
+        m = month.getMonth(),
+        prefix = y + "-" + pad(m + 1);
+      panel.innerHTML = `<div class="month"><button aria-label="Previous month" ${prefix <= today().slice(0, 7) ? "disabled" : ""}>‹</button><b aria-live="polite">${month.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</b><button aria-label="Next month">›</button></div><div class="days">${["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => "<small>" + d + "</small>").join("")}</div>`;
+      const grid = panel.lastElementChild;
+      for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) {
+        const iso = prefix + "-" + pad(n),
+          cell = document.createElement("button");
+        cell.textContent = n;
+        cell.disabled = iso < today();
+        cell.dataset.date = iso;
+        cell.setAttribute("aria-label", display(k, iso));
+        cell.setAttribute("aria-pressed", iso === value);
+        if (n === 1) cell.style.gridColumnStart = month.getDay() + 1;
+        cell.onclick = () => choose(iso);
+        grid.append(cell);
+      }
+      panel.querySelectorAll(".month button").forEach(
+        (el, i) =>
+          (el.onclick = () => {
+            month.setMonth(m + (i ? 1 : -1));
+            draw();
+          }),
+      );
+    }
+    draw();
+  } else if (k === "time") {
+    const [h, m] = (value || "06:30").split(":");
+    const state = [pad(+h % 12 || 12), m, +h < 12 ? "AM" : "PM"];
+    panel.innerHTML =
+      '<div class="row wheels"></div><button class="primary">Set time</button>';
+    const done = panel.lastElementChild;
+    const columns = [
+      Array.from({ length: 12 }, (_, i) => pad(i + 1)),
+      Array.from({ length: 60 }, (_, i) => pad(i)),
+      ["AM", "PM"],
+    ];
+    columns.forEach((items, i) => {
+      const col = document.createElement("div");
+      col.setAttribute("role", "group");
+      col.setAttribute("aria-label", ["Hour", "Minute", "Period"][i]);
+      panel.firstElementChild.append(col);
+      items.forEach((v) => {
+        const el = document.createElement("button");
+        el.textContent = v;
+        el.setAttribute("aria-pressed", v === state[i]);
+        el.onclick = () => {
+          col
+            .querySelector("[aria-pressed=true]")
+            .setAttribute("aria-pressed", false);
+          state[i] = v;
+          el.setAttribute("aria-pressed", true);
+          done.textContent =
+            "Set " + state[0] + ":" + state[1] + " " + state[2];
+        };
+        col.append(el);
+      });
+    });
+    for (const col of panel.firstElementChild.children)
+      col.scrollTop = col.querySelector("[aria-pressed=true]").offsetTop - 88;
+    done.onclick = () =>
+      choose(
+        pad((+state[0] % 12) + (state[2] === "PM" ? 12 : 0)) + ":" + state[1],
+      );
+  } else {
+    if (k === "seats") panel.innerHTML = "<p>Excludes the driver</p>";
+    for (const v of optionsFor(k)) {
+      const el = document.createElement("button");
+      el.className = "choice";
+      el.textContent = display(k, v);
+      el.setAttribute("aria-pressed", v === value);
+      el.onclick = () => choose(v);
+      panel.append(el);
+    }
+  }
+}
+sheet.onclick = (e) => {
+  if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top)
+    sheet.close();
+};
+
 async function page(tab) {
   revision++;
   $("err").textContent = "";
@@ -193,16 +344,13 @@ async function page(tab) {
     if (!profile || ticket !== revision) return;
     user = profile;
     view.innerHTML += `<h1>Share a Ride</h1><form id="create"><div id="vehicle">${user.car ? `<section><b>${safe(user.car.make)}</b><small>${safe(user.car.plate)} · ${user.car.trim}</small><button type="button" onclick="changeCar()">Change car</button></section>` : carFields()}</div><h2>Trip details</h2>
-<label>Starting point<select name="start" required><option value="">Choose a starting point</option><option>Udupi - Jodukatte</option><option>Udupi - Kinnimulky</option></select></label>
-<label>Destination<input name="end" readonly value="Infosys Nethra (Mudipu)"></label>
-${user.core ? '<label>Share with<select name="audience" required><option value="">Choose who can see this ride</option><option value="core">Core group only</option><option value="everyone">Everyone</option></select></label>' : "<small>Shared with everyone when published.</small>"}
-<div class="row">${input("day", "Date", 'type=date min="' + today() + '" value="' + day + '"') + input("time", "Start time", "type=time")}</div>
-${input("seats", "Passenger seats (excluding driver)", "type=number min=1 max=12 value=3")}
+${picker("start")}${picker("end", destination)}${picker("audience", user.core ? "" : "everyone")}
+${picker("day", day)}<div class="row">${picker("time", "06:30")}${picker("seats", "4")}</div>
 <button class="primary" value="publish">Publish ride</button><button value="draft">Save unpublished</button></form>`;
   } else {
     view.innerHTML +=
       tab === "find"
-        ? `<h1>Hi, ${safe(user.name.split(" ")[0])}</h1><p>When are you travelling?</p><input aria-label="Travel date" type="date" min="${today()}" value="${day}" onchange="if(this.value && this.validity.valid){day=this.value;sessionStorage.travelDay=day;loadRides('find')}else this.value=day"><h2>Available rides</h2>`
+        ? `<h1>Hi, ${safe(user.name.split(" ")[0])}</h1><p>When are you travelling?</p>${picker("travel", day)}<h2>Available rides</h2>`
         : "<h1>My rides</h1><p>Your bookings and the rides you share.</p>";
     view.innerHTML += '<div id="results" aria-live="polite"></div>';
     loadRides(tab);

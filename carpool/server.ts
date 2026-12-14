@@ -83,7 +83,7 @@ const trip = z.object({
   time: z.iso.time({ precision: -1 }),
   start: z.enum(["Udupi - Jodukatte", "Udupi - Kinnimulky"]),
   end: z.literal("Infosys Nethra (Mudipu)"),
-  seats: z.coerce.number().int().min(1).max(12),
+  seats: z.coerce.number().int().min(3).max(6),
 });
 function pinHash(value: unknown) {
   return createHmac("sha256", PIN_SECRET!)
