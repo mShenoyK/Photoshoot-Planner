@@ -41,6 +41,13 @@ try {
     "6 seats",
   ]);
   await p.locator("dialog").getByText("3 seats").click();
+  await p.click("[data-key=trim]");
+  assert.deepEqual(await p.locator("dialog .choice").allTextContents(), [
+    "Petrol",
+    "Diesel",
+    "EV",
+  ]);
+  await p.locator("dialog").getByText("Diesel").click();
   await choose("end", "Infosys Nethra (Mudipu)");
   await choose("audience", "Everyone");
   await calendar(p, "day");
@@ -67,11 +74,15 @@ try {
   await click("Share a Ride");
   await p.getByText("Toyota").waitFor();
   assert.equal(await p.locator("[name=make]").count(), 0);
+  await click("Change car");
+  assert.equal(await p.locator("[data-key=trim] span").textContent(), "Diesel");
+  await choose("trim", "EV");
 
   await choose("start", "Udupi - Jodukatte");
   assert.equal(await p.inputValue("[name=time]"), "06:30");
   await click("Publish ride");
   await p.locator("article").nth(1).waitFor();
+  await p.locator("article").filter({ hasText: "TEST) · EV" }).waitFor();
   const call = async (ctx, action, data) =>
     ctx.request.post("http://localhost:3000/" + action, { data });
   const riders = await Promise.all(

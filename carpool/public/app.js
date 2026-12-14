@@ -135,12 +135,12 @@ function carFields() {
   return `<h2>Car details</h2>
 ${input("make", "Car make & model", 'placeholder="Toyota Corolla"')}
 ${input("plate", "Registration number")}
-<label>Trim<select name="trim"><option>Petrol</option><option>Diesel</option><option>EV</option></select></label>
+${picker("trim", user.car?.trim ?? "Petrol")}
 ${upload("photo", "Add car photo")}`;
 }
 function changeCar() {
   $("vehicle").innerHTML = carFields();
-  for (const k of ["make", "plate", "trim"])
+  for (const k of ["make", "plate"])
     document.querySelector("[name=" + k + "]").value = user.car[k];
   $("vehicle").insertAdjacentHTML(
     "beforeend",
@@ -199,6 +199,7 @@ const labels = {
   start: "Starting point",
   end: "Destination",
   audience: "Share with",
+  trim: "Trim",
   seats: "Passenger seats",
 };
 const optionsFor = (k) =>
@@ -206,6 +207,7 @@ const optionsFor = (k) =>
     start: Object.keys(stops),
     end: [destination],
     audience: user.core ? ["core", "everyone"] : ["everyone"],
+    trim: ["Petrol", "Diesel", "EV"],
     seats: ["3", "4", "5", "6"],
   })[k];
 const pad = (n) => String(n).padStart(2, "0");
