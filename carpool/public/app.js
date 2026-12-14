@@ -239,7 +239,7 @@ function openPicker(button) {
   }
   function choose(v) {
     update(button, v);
-    if (k === "start" && value !== v)
+    if (k === "start" && value !== v && button.form.id === "create")
       update(view.querySelector("[data-key=time]"), stops[v]);
     sheet.close();
     if (k === "travel") {
@@ -394,11 +394,51 @@ ${restricted ? "<small><b>Core group only</b></small>" : ""}<aside><small>Starti
 ${confirmed.length ? `<div class="roster"><b>Confirmed passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
 ${d.photo ? '<details><summary>Car photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
 ${booked ? '<p style="margin:16px 0 0"><b>Seat booked</b>' + (live ? "" : " · Driver unpublished this ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View ride &amp; book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book a Seat</button></details>` : ""}
-${mine ? "<details><summary>" + (live ? "Published" : "Unpublished") + ' · Manage ride</summary><button onclick="toggleRide(' + id + "," + version + ')">' + (live ? "Unpublish" : "Publish") + "</button></details>" : ""}</article>`;
+${
+  mine
+    ? `<details><summary>${live ? "Published" : "Unpublished"} · Manage ride</summary>
+<div class="row">${tab === "mine" ? `<button data-edit="${id}">Modify</button>` : ""}<button onclick="toggleRide(${id},${version})">${live ? "Unpublish" : "Publish"}</button></div></details>`
+    : ""
+}</article>`;
         },
       )
       .join("") ||
     `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No rides for this date" : "No rides yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + ". Post your own ride for this day." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">${tab === "find" ? "Post a Ride" : "Share a Ride"}</button></section>`;
+  for (const button of view.querySelectorAll("[data-edit]")) {
+    const ride = rows.find((row) => row.id === Number(button.dataset.edit));
+    button.onclick = () => editRide(ride);
+  }
+}
+function editRide({ id, version, details: d }) {
+  const ticket = ++revision;
+  $("err").textContent = "";
+  view.innerHTML = `<h1>Modify ride</h1><p>${display("day", d.day)} · ${safe(d.end)}</p>
+  <form id="modify">
+  ${picker("start")}${picker("time", d.time)}
+  <small>Existing bookings will stay confirmed.</small>
+  <button class="primary">Save changes</button>
+  <button type="button" onclick="page('mine')">Cancel</button></form>`;
+  const form = $("modify");
+  form.elements.start.value = d.start;
+  form.querySelector("[data-key=start] span").textContent = d.start;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const changes = { id, version };
+    for (const key of ["start", "time"])
+      if (form.elements[key].value !== d[key])
+        changes[key] = form.elements[key].value;
+    if (!changes.start && !changes.time) return page("mine");
+    const save = form.querySelector(".primary");
+    save.disabled = true;
+    try {
+      if ((await api("modify", changes)) && ticket === revision)
+        await page("mine");
+    } finally {
+      save.disabled = false;
+    }
+  };
+  window.scrollTo(0, 0);
 }
 view.addEventListener("click", (e) => {
   if (e.target.closest("details,button")) return;

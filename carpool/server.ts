@@ -237,6 +237,30 @@ $1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine from ride
           ...(a === "mine" ? [] : [z.iso.date().parse(b.day)]),
         ),
       );
+    if (a === "modify") {
+      const { id, version, ...changes } = trip
+        .pick({ start: true, time: true })
+        .partial()
+        .extend({ id: z.int().positive(), version: z.int().positive() })
+        .strict()
+        .parse(b);
+      if (!Object.keys(changes).length)
+        return fail("Choose a starting point or time.");
+      const rows = await query(
+        `update rides set details=details || $4::jsonb,version=version+1
+      where id=$1 and owner=$2 and version=$3 and (not restricted or (select core from members where id=$2)) returning id`,
+        id,
+        user.id,
+        version,
+        JSON.stringify(changes),
+      );
+      return rows.length
+        ? res.json({})
+        : fail(
+            "Ride unavailable or changed. Reopen My rides and try again.",
+            409,
+          );
+    }
     if (a === "toggle") {
       const rows = await query(
         "update rides set live=not live, version=version+1 where id=$1 and owner=$2 and (not restricted or (select core from members where id=$2)) and version=$3 returning id",

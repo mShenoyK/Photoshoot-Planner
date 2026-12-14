@@ -148,6 +148,33 @@ try {
     other.find((item) => item.id === ride.id).confirmed,
     expected,
   );
+  const patch = { id: ride.id, version: ride.version, time: "08:30" };
+  assert.equal((await call(riders[0], "modify", patch)).status(), 409);
+  assert.equal(
+    (await call(p.context(), "modify", { ...patch, seats: 6 })).status(),
+    400,
+  );
+  await click("My rides");
+  const fullRide = p.locator("article").filter({ hasText: "Full · 0 seats" });
+  await fullRide.locator("summary").click();
+  await click("Modify");
+  await choose("start", "Udupi - Kinnimulky");
+  assert.equal(await p.inputValue("[name=time]"), "06:30");
+  await p.click("[data-key=time]");
+  await p.getByRole("group", { name: "Hour" }).getByText("08").click();
+  await p.locator("dialog .primary").click();
+  await click("Save changes");
+  await fullRide.getByText("Udupi - Kinnimulky").waitFor();
+  const [updated] = await (await call(riders[0], "mine", {})).json();
+  assert.deepEqual(updated.confirmed, expected);
+  assert.deepEqual(updated.details, {
+    ...ride.details,
+    start: "Udupi - Kinnimulky",
+    time: "08:30",
+    seats: 0,
+  });
+  assert.equal((await call(p.context(), "modify", patch)).status(), 409);
+  await click("Find a Ride");
   await p
     .locator("article")
     .filter({ hasText: "Full · 0 seats" })
