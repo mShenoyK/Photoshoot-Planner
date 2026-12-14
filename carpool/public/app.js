@@ -66,9 +66,9 @@ function auth(create) {
   revision++;
   $("account").innerHTML = "";
   $("err").textContent = "";
-  view.innerHTML = `<img src="/drive.svg" alt=""><h1>${create ? "Create your account" : "Welcome back"}</h1><p>${create ? "Find a ride or share your spare seats." : "Enter your PIN to see your rides."}</p>
-<form id="${create ? "register" : "login"}">${create ? upload("avatar", "Add profile photo") + input("name", "Full name", 'autocomplete=name placeholder="Your name"') : ""}
-${input("pin", create ? "Choose a unique 4-digit PIN" : "4-digit PIN", 'type=password inputmode=numeric pattern="[0-9]{4}" autocomplete=off placeholder="•  •  •  •"')}
+  view.innerHTML = `<img src="/drive.svg" alt=""><h1>${create ? "Create Your Account" : "Welcome Back"}</h1><p>${create ? "Find a ride or share your spare seats." : "Enter your PIN to see your rides."}</p>
+<form id="${create ? "register" : "login"}">${create ? upload("avatar", "Add Profile Photo") + input("name", "Full Name", 'autocomplete=name placeholder="Your Name"') : ""}
+${input("pin", create ? "Choose A Unique 4-Digit PIN" : "4-Digit PIN", 'type=password inputmode=numeric pattern="[0-9]{4}" autocomplete=off placeholder="•  •  •  •"')}
 <small>Use this PIN only for Tandem. Keep it private.</small>
 <button class="primary">${create ? "Create Account" : "Log In"} &nbsp; →</button></form>
 <footer>${create ? "Already have an account?" : "New to Tandem?"} <button class="link" onclick="auth(${!create})">${create ? "Log In" : "Create Account"}</button></footer>`;
@@ -132,11 +132,11 @@ document.onsubmit = async (e) => {
   }
 };
 function carFields() {
-  return `<h2>Car details</h2>
-${input("make", "Car make & model", 'placeholder="Toyota Corolla"')}
-${input("plate", "Registration number")}
+  return `<h2>Car Details</h2>
+${input("make", "Car Make & Model", 'placeholder="Toyota Corolla"')}
+${input("plate", "Registration Number")}
 ${picker("trim", user.car?.trim ?? "Petrol")}
-${upload("photo", "Add car photo")}`;
+${upload("photo", "Add Car Photo")}`;
 }
 function changeCar() {
   $("vehicle").innerHTML = carFields();
@@ -153,23 +153,23 @@ async function adminPage(message = "") {
   const users = await api("users");
   if (!users || ticket !== revision) return;
   const count = users.filter((u) => u.core).length;
-  view.innerHTML = `<button class="link" onclick="page('find')">← Back to Rides</button>
+  view.innerHTML = `<button class="link" onclick="page('find')">← Back To Rides</button>
   <h1>Admin</h1><p role="status">${safe(message)}</p>
-  <h2>Core group · ${count}</h2><p>${count ? "Only Core members can post and see Core rides." : "Add the first member to create the Core group."} Include yourself to share Core rides.</p>
-  <h2>Users · ${users.filter((u) => u.active).length} active of ${users.length}</h2><small>Active means a login session is still valid.</small>
+  <h2>Core Group · ${count}</h2><p>${count ? "Only Core members can post and see Core rides." : "Add the first member to create the Core group."} Include yourself to share Core rides.</p>
+  <h2>Users · ${users.filter((u) => u.active).length} Active Of ${users.length}</h2><small>Active means a login session is still valid.</small>
   ${users
     .map(
       (u) => `<article><b>${safe(u.name)} ${u.id === user.id ? "(you)" : ""}</b>
-  <small>Account #${u.id} · ${u.active ? "Active" : "Signed out"} · ${u.core ? "Core member" : "Outside Core"}</small>
-  <button onclick="membership(${u.id},${!u.core})">${u.core ? "Remove from Core" : "Add to Core"}</button>
+  <small>Account #${u.id} · ${u.active ? "Active" : "Signed Out"} · ${u.core ? "Core Member" : "Outside Core"}</small>
+  <button onclick="membership(${u.id},${!u.core})">${u.core ? "Remove From Core" : "Add To Core"}</button>
   ${
     u.id === user.id
       ? ""
       : `<details><summary>Reset PIN</summary><form class="reset">
   <small>Verify this user’s identity first. Resetting signs them out on all devices.</small>
   <input type="hidden" name="id" value="${u.id}">
-  ${["Your admin PIN", "New PIN for this user", "Repeat new PIN"].map((title, i) => `<label>${title}<input required type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" name="${["current", "pin", "repeat"][i]}"></label>`).join("")}
-  <button class="primary">Reset PIN and Sign Out User</button></form></details>`
+  ${["Your Admin PIN", "New PIN For This User", "Repeat New PIN"].map((title, i) => `<label>${title}<input required type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" name="${["current", "pin", "repeat"][i]}"></label>`).join("")}
+  <button class="primary">Reset PIN And Sign Out User</button></form></details>`
   }
   </article>`,
     )
@@ -193,14 +193,14 @@ document.body.append(sheet);
 const stops = { "Udupi - Jodukatte": "06:30", "Udupi - Kinnimulky": "06:35" };
 const destination = "Infosys Nethra (Mudipu)";
 const labels = {
-  travel: "Travel date",
+  travel: "Travel Date",
   day: "Date",
-  time: "Start time",
-  start: "Starting point",
+  time: "Start Time",
+  start: "Starting Point",
   end: "Destination",
-  audience: "Share with",
+  audience: "Share With",
   trim: "Trim",
-  seats: "Passenger seats",
+  seats: "Passenger Seats",
 };
 const optionsFor = (k) =>
   ({
@@ -224,8 +224,8 @@ function display(k, v) {
     const [h, m] = v.split(":");
     return pad(+h % 12 || 12) + ":" + m + (+h < 12 ? " AM" : " PM");
   }
-  if (k === "audience") return v === "core" ? "Core group only" : "Everyone";
-  return k === "seats" ? v + " seats" : v;
+  if (k === "audience") return v === "core" ? "Core Group Only" : "Everyone";
+  return k === "seats" ? v + " Seats" : v;
 }
 function picker(k, v = "") {
   return `<button class="picker" type="button" data-key="${k}" aria-haspopup="dialog" onclick="openPicker(this)"><small>${labels[k]}</small><span>${display(k, v)}</span></button><input type="hidden" name="${k}" value="${v}">`;
@@ -258,7 +258,7 @@ function openPicker(button) {
       const y = month.getFullYear(),
         m = month.getMonth(),
         prefix = y + "-" + pad(m + 1);
-      panel.innerHTML = `<div class="month"><button aria-label="Previous month" ${prefix <= today().slice(0, 7) ? "disabled" : ""}>‹</button><b aria-live="polite">${month.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</b><button aria-label="Next month">›</button></div><div class="days">${["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => "<small>" + d + "</small>").join("")}</div>`;
+      panel.innerHTML = `<div class="month"><button aria-label="Previous Month" ${prefix <= today().slice(0, 7) ? "disabled" : ""}>‹</button><b aria-live="polite">${month.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</b><button aria-label="Next Month">›</button></div><div class="days">${["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => "<small>" + d + "</small>").join("")}</div>`;
       const grid = panel.lastElementChild;
       for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) {
         const iso = prefix + "-" + pad(n),
@@ -320,7 +320,7 @@ function openPicker(button) {
         pad((+state[0] % 12) + (state[2] === "PM" ? 12 : 0)) + ":" + state[1],
       );
   } else {
-    if (k === "seats") panel.innerHTML = "<p>Excludes the driver</p>";
+    if (k === "seats") panel.innerHTML = "<p>Excludes The Driver</p>";
     for (const v of optionsFor(k)) {
       const el = document.createElement("button");
       el.className = "choice";
@@ -339,21 +339,21 @@ sheet.onclick = (e) => {
 async function page(tab) {
   revision++;
   $("err").textContent = "";
-  view.innerHTML = `<nav>${["find", "share", "mine"].map((k, i) => '<button class="' + (tab === k ? "on" : "") + '" onclick="page(\'' + k + "')\">" + ["Find a ride", "Share a ride", "My rides"][i] + "</button>").join("")}</nav>`;
+  view.innerHTML = `<nav>${["find", "share", "mine"].map((k, i) => '<button class="' + (tab === k ? "on" : "") + '" onclick="page(\'' + k + "')\">" + ["Find A Ride", "Share A Ride", "My Rides"][i] + "</button>").join("")}</nav>`;
   if (tab === "share") {
     const ticket = revision;
     const profile = await api("me");
     if (!profile || ticket !== revision) return;
     user = profile;
-    view.innerHTML += `<h1>Share a ride</h1><form id="create"><div id="vehicle">${user.car ? `<section><b>${safe(user.car.make)}</b><small>${safe(user.car.plate)} · ${user.car.trim}</small><button type="button" onclick="changeCar()">Change Car</button></section>` : carFields()}</div><h2>Trip details</h2>
+    view.innerHTML += `<h1>Share A Ride</h1><form id="create"><div id="vehicle">${user.car ? `<section><b>${safe(user.car.make)}</b><small>${safe(user.car.plate)} · ${user.car.trim}</small><button type="button" onclick="changeCar()">Change Car</button></section>` : carFields()}</div><h2>Trip Details</h2>
 ${picker("start")}${picker("end", destination)}${picker("audience", user.core ? "" : "everyone")}
 ${picker("day", day)}<div class="row">${picker("time", "06:30")}${picker("seats", "4")}</div>
 <button class="primary" value="publish">Publish Ride</button><button value="draft">Save Unpublished</button></form>`;
   } else {
     view.innerHTML +=
       tab === "find"
-        ? `<h1>Hi, ${safe(user.name.split(" ")[0])}</h1><p>When are you travelling?</p>${picker("travel", day)}<h2>Available rides</h2>`
-        : "<h1>My rides</h1><p>Your bookings and the rides you share.</p>";
+        ? `<h1>Hi, ${safe(user.name.split(" ")[0])}</h1><p>When are you travelling?</p>${picker("travel", day)}<h2>Available Rides</h2>`
+        : "<h1>My Rides</h1><p>Your bookings and the rides you share.</p>";
     view.innerHTML += '<div id="results" aria-live="polite"></div>';
     loadRides(tab);
   }
@@ -389,11 +389,11 @@ async function loadRides(tab) {
           const time = new Date(d.day + "T" + d.time);
           return `<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
 <div><b>${safe(name)}</b><small>${safe(d.make)} (${safe(d.plate)}) · ${d.trim}</small></div></div>
-${restricted ? "<small><b>Core group only</b></small>" : ""}<aside><small>Starting point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
-<div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " seat left" : " seats left") : "Full · 0 seats"}</mark></div>
-${confirmed.length ? `<div class="roster"><b>Confirmed passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
-${d.photo ? '<details><summary>Car photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
-${booked ? '<p style="margin:16px 0 0"><b>Seat booked</b>' + (live ? "" : " · Driver unpublished this ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View Ride &amp; Book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book a Seat</button></details>` : ""}
+${restricted ? "<small><b>Core Group Only</b></small>" : ""}<aside><small>Starting Point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
+<div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " Seat Left" : " Seats Left") : "Full · 0 Seats"}</mark></div>
+${confirmed.length ? `<div class="roster"><b>Confirmed Passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
+${d.photo ? '<details><summary>Car Photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
+${booked ? '<p style="margin:16px 0 0"><b>Seat Booked</b>' + (live ? "" : " · Driver Unpublished This Ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View Ride &amp; Book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book A Seat</button></details>` : ""}
 ${
   mine
     ? `<details><summary>${live ? "Published" : "Unpublished"} · Manage Ride</summary>
@@ -403,7 +403,7 @@ ${
         },
       )
       .join("") ||
-    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No rides for this date" : "No rides yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + ". Post your own ride for this day." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">${tab === "find" ? "Post a Ride" : "Share a Ride"}</button></section>`;
+    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No Rides For This Date" : "No Rides Yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + ". Post your own ride for this day." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">${tab === "find" ? "Post A Ride" : "Share A Ride"}</button></section>`;
   for (const button of view.querySelectorAll("[data-edit]")) {
     const ride = rows.find((row) => row.id === Number(button.dataset.edit));
     button.onclick = () => editRide(ride);
@@ -412,7 +412,7 @@ ${
 function editRide({ id, version, details: d }) {
   const ticket = ++revision;
   $("err").textContent = "";
-  view.innerHTML = `<h1>Modify ride</h1><p>${display("day", d.day)} · ${safe(d.end)}</p>
+  view.innerHTML = `<h1>Modify Ride</h1><p>${display("day", d.day)} · ${safe(d.end)}</p>
   <form id="modify">
   ${picker("start")}${picker("time", d.time)}
   <small>Existing bookings will stay confirmed.</small>

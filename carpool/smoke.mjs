@@ -21,7 +21,7 @@ try {
   async function calendar(page, key = "travel") {
     await page.click("[data-key=" + key + "]");
     if (!(await page.locator('[data-date="' + day + '"]').count()))
-      await page.click('[aria-label="Next month"]');
+      await page.click('[aria-label="Next Month"]');
     await page.click('[data-date="' + day + '"]');
   }
   async function choose(key, text) {
@@ -30,17 +30,17 @@ try {
   }
   await calendar(p);
   await p.getByText(/No rides are available on/).waitFor();
-  await click("Post a Ride");
+  await click("Post A Ride");
   assert.equal(await p.inputValue("[name=day]"), day);
   assert.equal(await p.inputValue("[name=seats]"), "4");
   await p.click("[data-key=seats]");
   assert.deepEqual(await p.locator("dialog .choice").allTextContents(), [
-    "3 seats",
-    "4 seats",
-    "5 seats",
-    "6 seats",
+    "3 Seats",
+    "4 Seats",
+    "5 Seats",
+    "6 Seats",
   ]);
-  await p.locator("dialog").getByText("3 seats").click();
+  await p.locator("dialog").getByText("3 Seats").click();
   await p.click("[data-key=trim]");
   assert.deepEqual(await p.locator("dialog .choice").allTextContents(), [
     "Petrol",
@@ -60,7 +60,7 @@ try {
   assert.equal(await p.inputValue("[name=time]"), "06:30");
   await click("Publish Ride");
   await p.waitForSelector("summary");
-  await click("Find a ride");
+  await click("Find A Ride");
   await p.waitForSelector("article");
   assert(await p.evaluate(() => document.documentElement.scrollWidth <= 375));
   if (process.env.TEST_ADMIN_PIN) await p.reload();
@@ -71,7 +71,7 @@ try {
   }
   await calendar(p);
   await p.waitForSelector("article");
-  await click("Share a ride");
+  await click("Share A Ride");
   await p.getByText("Toyota").waitFor();
   assert.equal(await p.locator("[name=make]").count(), 0);
   await click("Change Car");
@@ -106,11 +106,11 @@ try {
   passenger.setDefaultTimeout(4000);
   await passenger.goto("http://localhost:3000");
   await calendar(passenger);
-  await passenger.getByText("3 seats left").click();
-  await passenger.getByText("Book a Seat").first().click();
-  await passenger.getByText("Seat booked").waitFor();
+  await passenger.getByText("3 Seats Left").click();
+  await passenger.getByText("Book A Seat").first().click();
+  await passenger.getByText("Seat Booked").waitFor();
   await passenger.reload();
-  await passenger.getByText("2 seats left").waitFor();
+  await passenger.getByText("2 Seats Left").waitFor();
   const [ride] = await (await call(riders[0], "mine", {})).json();
   assert.deepEqual(ride.confirmed, ["Ana & Jo"]);
   for (const ctx of [p.context(), riders[1]]) {
@@ -128,18 +128,18 @@ try {
   const outcomes = await Promise.all(riders.slice(1, 3).map(book));
   assert.deepEqual([...outcomes].sort(), [200, 409]);
   await passenger.reload();
-  await passenger.getByText("Full · 0 seats").waitFor();
+  await passenger.getByText("Full · 0 Seats").waitFor();
   await p.reload();
   await calendar(p);
-  await p.getByText("Full · 0 seats").waitFor();
+  await p.getByText("Full · 0 Seats").waitFor();
   const expected = ["Ana & Jo", "Dee", outcomes[0] === 200 ? "Ben" : "Cam"];
   for (const page of [p, passenger]) {
-    const full = page.locator("article").filter({ hasText: "Full · 0 seats" });
+    const full = page.locator("article").filter({ hasText: "Full · 0 Seats" });
     assert.deepEqual(
       await full.locator(".roster li").allTextContents(),
       expected,
     );
-    assert.equal(await full.getByText("Book a Seat").count(), 0);
+    assert.equal(await full.getByText("Book A Seat").count(), 0);
   }
   const other = await (
     await call(riders[1 + outcomes.indexOf(409)], "find", { day })
@@ -154,8 +154,8 @@ try {
     (await call(p.context(), "modify", { ...patch, seats: 6 })).status(),
     400,
   );
-  await click("My rides");
-  const fullRide = p.locator("article").filter({ hasText: "Full · 0 seats" });
+  await click("My Rides");
+  const fullRide = p.locator("article").filter({ hasText: "Full · 0 Seats" });
   await fullRide.locator("summary").click();
   await click("Modify");
   await choose("start", "Udupi - Kinnimulky");
@@ -174,16 +174,16 @@ try {
     seats: 0,
   });
   assert.equal((await call(p.context(), "modify", patch)).status(), 409);
-  await click("Find a ride");
+  await click("Find A Ride");
   await p
     .locator("article")
-    .filter({ hasText: "Full · 0 seats" })
+    .filter({ hasText: "Full · 0 Seats" })
     .locator("summary")
     .click();
   await click("Unpublish");
   await p.getByText(/Unpublished ·/).waitFor();
-  await click("Find a ride");
-  await p.getByText("4 seats left").waitFor();
+  await click("Find A Ride");
+  await p.getByText("4 Seats Left").waitFor();
   assert.equal(await p.locator("article").count(), 1);
   await p.click("summary");
   await click("Unpublish");
@@ -191,8 +191,8 @@ try {
     .getByText(/Unpublished ·/)
     .first()
     .waitFor();
-  await click("Find a ride");
-  await p.getByText("No rides for this date").waitFor();
+  await click("Find A Ride");
+  await p.getByText("No Rides For This Date").waitFor();
   if (process.env.TEST_ADMIN_PIN) {
     const admin = await browser.newPage();
     admin.setDefaultTimeout(4500);
@@ -215,12 +215,12 @@ try {
     await admin
       .locator("article")
       .filter({ hasText: "Test Driver" })
-      .getByText("Add to Core")
+      .getByText("Add To Core")
       .click();
     await admin.getByText("Member added.").waitFor();
     await member(true);
-    await click("Share a ride");
-    await choose("audience", "Core group only");
+    await click("Share A Ride");
+    await choose("audience", "Core Group Only");
     await choose("start", "Udupi - Kinnimulky");
     assert.equal(await p.inputValue("[name=time]"), "06:35");
     await p.click("[data-key=time]");
@@ -228,7 +228,7 @@ try {
     await p.locator("dialog .primary").click();
     assert.equal(await p.inputValue("[name=time]"), "07:35");
     await click("Publish Ride");
-    await p.getByText("Core group only").waitFor();
+    await p.getByText("Core Group Only").waitFor();
     const find = async (ctx) => (await call(ctx, "find", { day })).json();
     const [privateRide] = await find(riders[0]);
     assert.ok(privateRide.restricted);
