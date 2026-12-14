@@ -252,6 +252,41 @@ try {
     assert.ok((await call(riders[0], "login", { pin: "4466" })).ok());
     console.log("Admin, reset and Core checks passed");
   }
+  const samples = [
+    "2098-09-01 07:00",
+    "2001-01-02 06:00",
+    "2098-08-01 08:00",
+    "2001-01-02 08:00",
+    "2098-08-01 06:00",
+  ];
+  for (const stamp of samples) {
+    const [day, time] = stamp.split(" ");
+    assert.ok(
+      (
+        await call(p.context(), "create", {
+          day,
+          time,
+          start: "Udupi - Jodukatte",
+          end: "Infosys Nethra (Mudipu)",
+          seats: 4,
+          live: false,
+        })
+      ).ok(),
+    );
+  }
+  const sorted = await (await call(p.context(), "mine", {})).json();
+  assert.deepEqual(
+    sorted
+      .map(({ details: d }) => d.day + " " + d.time)
+      .filter((s) => samples.includes(s)),
+    [4, 2, 0, 3, 1].map((i) => samples[i]),
+  );
+  await click("My Rides");
+  await p.getByText("Past Rides", { exact: true }).waitFor();
+  assert.deepEqual(await p.locator("#results h2").allTextContents(), [
+    "Upcoming Rides",
+    "Past Rides",
+  ]);
   console.log("Mobile smoke passed");
 } finally {
   await browser.close();

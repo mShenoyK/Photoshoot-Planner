@@ -374,20 +374,28 @@ async function loadRides(tab) {
   $("results").innerHTML =
     rows
       .map(
-        ({
-          id,
-          details: d,
-          avatar,
-          name,
-          live,
-          mine,
-          booked,
-          restricted,
-          confirmed,
-          version,
-        }) => {
+        (
+          {
+            id,
+            details: d,
+            avatar,
+            name,
+            live,
+            mine,
+            booked,
+            restricted,
+            confirmed,
+            version,
+            past,
+          },
+          index,
+        ) => {
+          const heading =
+            tab === "mine" && (index === 0 || rows[index - 1].past !== past)
+              ? `<h2>${past ? "Past Rides" : "Upcoming Rides"}</h2>`
+              : "";
           const time = new Date(d.day + "T" + d.time);
-          return `<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
+          return `${heading}<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
 <div><b>${safe(name)}</b><small>${safe(d.make)} (${safe(d.plate)}) · ${d.trim}</small></div></div>
 ${restricted ? "<small><b>Core Group Only</b></small>" : ""}<aside><small>Starting Point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
 <div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " Seat Left" : " Seats Left") : "Full · 0 Seats"}</mark></div>

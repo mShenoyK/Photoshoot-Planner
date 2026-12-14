@@ -232,7 +232,11 @@ and cardinality(passengers)<(details->>'seats')::int returning id`,
           `select r.id,restricted,jsonb_set(details,'{seats}',to_jsonb((details->>'seats')::int-cardinality(passengers))) as details,
 array(select passenger.name from unnest(r.passengers) with ordinality as seat(member_id,pos)
   join members passenger on passenger.id=seat.member_id order by seat.pos) as confirmed,
-$1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine from rides r join members m on owner=m.id where (not restricted or (select core from members where id=$1)) and ${a === "mine" ? "(owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by details->>'day' ${a === "mine" ? "desc" : "asc"},details->>'time'`,
+$1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine, departure < cutoff as past
+from rides r join members m on owner=m.id
+cross join lateral (select (r.details->>'day') || ' ' || (r.details->>'time') as departure,
+  to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI') as cutoff) schedule
+where (not restricted or (select core from members where id=$1)) and ${a === "mine" ? "(owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by ${a === "mine" ? "case when departure >= cutoff then departure end asc nulls last, departure desc" : "departure asc"}, r.id`,
           user.id,
           ...(a === "mine" ? [] : [z.iso.date().parse(b.day)]),
         ),
