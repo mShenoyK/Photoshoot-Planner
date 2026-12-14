@@ -395,9 +395,9 @@ async function loadRides(tab) {
               ? `<h2>${past ? "Past Rides" : "Upcoming Rides"}</h2>`
               : "";
           const time = new Date(d.day + "T" + d.time);
-          return `${heading}<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
+          return `${heading}<article class="${restricted ? "core-ride" : ""}"><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
 <div><b>${safe(name)}</b><small>${safe(d.make)} (${safe(d.plate)}) · ${d.trim}</small></div></div>
-${restricted ? "<small><b>Core Group Only</b></small>" : ""}<aside><small>Starting Point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
+${restricted ? '<span class="core-badge"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2M10 12v3"/></svg>Core Group Only</span>' : ""}<aside><small>Starting Point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
 <div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " Seat Left" : " Seats Left") : "Full · 0 Seats"}</mark></div>
 ${confirmed.length ? `<div class="roster"><b>Confirmed Passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
 ${d.photo ? '<details><summary>Car Photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
@@ -417,12 +417,17 @@ ${
     button.onclick = () => editRide(ride);
   }
 }
-function editRide({ id, version, details: d }) {
+async function editRide({ id, version, restricted, details: d }) {
+  const audience = restricted ? "core" : "everyone";
   const ticket = ++revision;
   $("err").textContent = "";
+  const profile = await api("me");
+  if (!profile || ticket !== revision) return;
+  user = profile;
   view.innerHTML = `<h1>Modify Ride</h1><p>${display("day", d.day)} · ${safe(d.end)}</p>
   <form id="modify">
-  ${picker("start")}${picker("time", d.time)}
+  ${picker("start")}${picker("time", d.time)}${picker("audience", audience)}
+  ${restricted ? "<small>Choosing Everyone makes the ride and confirmed passenger names visible to all users when published.</small>" : ""}
   <small>Existing bookings will stay confirmed.</small>
   <button class="primary">Save Changes</button>
   <button type="button" onclick="page('mine')">Cancel</button></form>`;
@@ -436,7 +441,10 @@ function editRide({ id, version, details: d }) {
     for (const key of ["start", "time"])
       if (form.elements[key].value !== d[key])
         changes[key] = form.elements[key].value;
-    if (!changes.start && !changes.time) return page("mine");
+    if (form.elements.audience.value !== audience)
+      changes.audience = form.elements.audience.value;
+    if (!changes.start && !changes.time && !changes.audience)
+      return page("mine");
     const save = form.querySelector(".primary");
     save.disabled = true;
     try {

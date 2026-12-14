@@ -242,26 +242,33 @@ where (not restricted or (select core from members where id=$1)) and ${a === "mi
         ),
       );
     if (a === "modify") {
-      const { id, version, ...changes } = trip
+      const { id, version, audience, ...changes } = trip
         .pick({ start: true, time: true })
         .partial()
-        .extend({ id: z.int().positive(), version: z.int().positive() })
+        .extend({
+          audience: z.enum(["core", "everyone"]).optional(),
+          id: z.int().positive(),
+          version: z.int().positive(),
+        })
         .strict()
         .parse(b);
-      if (!Object.keys(changes).length)
-        return fail("Choose a starting point or time.");
+      if (!audience && !Object.keys(changes).length)
+        return fail("Choose a starting point, time or audience.");
       const rows = await query(
-        `update rides set details=details || $4::jsonb,version=version+1
-      where id=$1 and owner=$2 and version=$3 and (not restricted or (select core from members where id=$2)) returning id`,
+        `update rides set details=details || $4::jsonb, restricted=coalesce($5::boolean,restricted),version=version+1
+      where id=$1 and owner=$2 and version=$3
+      and (not (restricted or coalesce($5,false)) or (select core from members where id=$2))
+      and ($5 is not true or passengers <@ array(select id from members where core)) returning id`,
         id,
         user.id,
         version,
         JSON.stringify(changes),
+        audience === undefined ? null : audience === "core",
       );
       return rows.length
         ? res.json({})
         : fail(
-            "Ride unavailable or changed. Reopen My rides and try again.",
+            "Ride changed or unavailable. Core sharing requires all passengers to be Core members. Reopen My Rides and try again.",
             409,
           );
     }

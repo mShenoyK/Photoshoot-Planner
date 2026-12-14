@@ -238,9 +238,28 @@ try {
       409,
     );
     assert.ok((await call(riders[0], "book", { id: privateRide.id })).ok());
+    await p.locator("article.core-ride .core-badge").waitFor();
+    await p.locator("article.core-ride summary").click();
+    await click("Modify");
+    await choose("audience", "Everyone");
+    await click("Save Changes");
+    await p.locator("article").first().waitFor();
+    assert.equal(await p.locator(".core-badge").count(), 0);
+    const [opened] = await find(riders[1]);
+    assert.equal(opened.details.seats, 3);
+    assert.deepEqual(opened.confirmed, ["Ana & Jo"]);
+    const changeAudience = (ride, audience) =>
+      call(driver, "modify", { id: ride.id, version: ride.version, audience });
+    assert.ok((await changeAudience(opened, "core")).ok());
     await member(false);
     assert.deepEqual(await find(riders[0]), []);
     assert.equal((await find(driver))[0].details.seats, 4);
+    assert.ok((await changeAudience((await find(driver))[0], "everyone")).ok());
+    assert.ok((await call(riders[1], "book", { id: privateRide.id })).ok());
+    assert.equal(
+      (await changeAudience((await find(driver))[0], "core")).status(),
+      409,
+    );
     const card = admin.locator("article").filter({ hasText: "Ana & Jo" });
     await card.locator("summary").click();
     await card.locator("[name=current]").fill(process.env.TEST_ADMIN_PIN);
