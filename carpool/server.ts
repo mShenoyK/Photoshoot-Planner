@@ -156,6 +156,8 @@ and cardinality(passengers)<(details->>'seats')::int returning id`,
       return res.json(
         await query(
           `select r.id,jsonb_set(details,'{seats}',to_jsonb((details->>'seats')::int-cardinality(passengers))) as details,
+array(select passenger.name from unnest(r.passengers) with ordinality as seat(member_id,pos)
+  join members passenger on passenger.id=seat.member_id order by seat.pos) as confirmed,
 $1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine from rides r join members m on owner=m.id where ${a === "mine" ? "(owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by details->>'day' ${a === "mine" ? "desc" : "asc"},details->>'time'`,
           user.id,
           ...(a === "mine" ? [] : [z.iso.date().parse(b.day)]),

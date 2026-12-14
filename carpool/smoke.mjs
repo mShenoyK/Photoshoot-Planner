@@ -54,12 +54,18 @@ try {
   const call = async (ctx, action, data) =>
     ctx.request.post("http://localhost:3000/" + action, { data });
   const riders = await Promise.all(
-    ["6543", "8765", "9876"].map(async (pin) => {
+    ["6543", "8765", "9876"].map(async (pin, index) => {
       const ctx = await browser.newContext({
         viewport: { width: 375, height: 812 },
       });
       assert.ok(
-        (await call(ctx, "register", { name: "Guest", pin, avatar: "" })).ok(),
+        (
+          await call(ctx, "register", {
+            name: ["Ana & Jo", "Ben", "Cam"][index],
+            pin,
+            avatar: "",
+          })
+        ).ok(),
       );
       return ctx;
     }),
@@ -74,19 +80,41 @@ try {
   await passenger.reload();
   await passenger.getByText("1 seat left").waitFor();
   const [ride] = await (await call(riders[0], "mine", {})).json();
+  assert.deepEqual(ride.confirmed, ["Ana & Jo"]);
+  for (const ctx of [p.context(), riders[1]]) {
+    const found = await (await call(ctx, "find", { day })).json();
+    assert.deepEqual(
+      found.find((item) => item.id === ride.id).confirmed,
+      ride.confirmed,
+    );
+  }
   const book = (ctx) =>
     call(ctx, "book", { id: ride.id }).then((r) => r.status());
   assert.equal(await book(riders[0]), 409);
   assert.equal(await book(p.context()), 409);
-  assert.deepEqual(
-    (await Promise.all(riders.slice(1).map(book))).sort(),
-    [200, 409],
-  );
+  const outcomes = await Promise.all(riders.slice(1).map(book));
+  assert.deepEqual([...outcomes].sort(), [200, 409]);
   await passenger.reload();
   await passenger.getByText("Full · 0 seats").waitFor();
   await p.reload();
   await p.fill('[aria-label="Travel date"]', day);
   await p.getByText("Full · 0 seats").waitFor();
+  const expected = ["Ana & Jo", outcomes[0] === 200 ? "Ben" : "Cam"];
+  for (const page of [p, passenger]) {
+    const full = page.locator("article").filter({ hasText: "Full · 0 seats" });
+    assert.deepEqual(
+      await full.locator(".roster li").allTextContents(),
+      expected,
+    );
+    assert.equal(await full.getByText("Book a Seat").count(), 0);
+  }
+  const other = await (
+    await call(riders[1 + outcomes.indexOf(409)], "find", { day })
+  ).json();
+  assert.deepEqual(
+    other.find((item) => item.id === ride.id).confirmed,
+    expected,
+  );
   await p
     .locator("article")
     .filter({ hasText: "Full · 0 seats" })

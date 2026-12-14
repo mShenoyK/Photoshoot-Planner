@@ -165,16 +165,29 @@ async function loadRides(tab) {
   if (r !== revision || !rows) return;
   $("results").innerHTML =
     rows
-      .map(({ id, details: d, avatar, name, live, mine, booked, version }) => {
-        const time = new Date(d.day + "T" + d.time);
-        return `<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
+      .map(
+        ({
+          id,
+          details: d,
+          avatar,
+          name,
+          live,
+          mine,
+          booked,
+          confirmed,
+          version,
+        }) => {
+          const time = new Date(d.day + "T" + d.time);
+          return `<article><div class="row">${avatar ? '<img alt="" class="avatar" src="' + avatar + '">' : '<b class="avatar">' + safe(name[0]) + "</b>"}
 <div><b>${safe(name)}</b><small>${safe(d.make)} (${safe(d.plate)}) · ${d.trim}</small></div></div>
 <aside><small>Starting point</small><b>${safe(d.start)}</b><small>Destination</small><b>${safe(d.end)}</b></aside>
 <div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " seat left" : " seats left") : "Full · 0 seats"}</mark></div>
+${confirmed.length ? `<div class="roster"><b>Confirmed passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
 ${d.photo ? '<details><summary>Car photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
-${booked ? '<p style="margin:16px 0 0"><b>Seat booked</b>' + (live ? "" : " · Driver unpublished this ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View ride &amp; book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<button class="primary" onclick="bookSeat(this,${id})">Book a Seat</button></details>` : ""}
+${booked ? '<p style="margin:16px 0 0"><b>Seat booked</b>' + (live ? "" : " · Driver unpublished this ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View ride &amp; book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book a Seat</button></details>` : ""}
 ${mine ? "<details><summary>" + (live ? "Published" : "Unpublished") + ' · Manage ride</summary><button onclick="toggleRide(' + id + "," + version + ')">' + (live ? "Unpublish" : "Publish") + "</button></details>" : ""}</article>`;
-      })
+        },
+      )
       .join("") ||
     `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No rides for this date" : "No rides yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + ". Post your own ride for this day." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">${tab === "find" ? "Post a Ride" : "Share a Ride"}</button></section>`;
 }
