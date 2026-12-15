@@ -90,6 +90,10 @@ async function init() {
       "afterbegin",
       '<button class="link" onclick="adminPage()">Admin</button> &nbsp; ',
     );
+  $("account").insertAdjacentHTML(
+    "afterbegin",
+    '<button class="link" onclick="inbox()">Alerts</button>',
+  );
   page("find");
 }
 async function logout() {
@@ -348,6 +352,7 @@ async function page(tab) {
     view.innerHTML += `<h1>Share A Ride</h1><form id="create"><div id="vehicle">${user.car ? `<section><b>${safe(user.car.make)}</b><small>${safe(user.car.plate)} · ${user.car.trim}</small><button type="button" onclick="changeCar()">Change Car</button></section>` : carFields()}</div><h2>Trip Details</h2>
 ${picker("start")}${picker("end", destination)}${picker("audience", user.core ? "" : "everyone")}
 ${picker("day", day)}<div class="row">${picker("time", "06:30")}${picker("seats", "4")}</div>
+${user.subscribed ? "" : "<small>For booking and cancellation notifications, turn on push in Alerts.</small>"}
 <button class="primary" value="publish">Publish Ride</button><button value="draft">Save Unpublished</button></form>`;
   } else {
     view.innerHTML +=
@@ -364,7 +369,14 @@ async function loadRides(tab) {
   $("results").textContent = "Loading…";
   let rows;
   try {
-    rows = await api(tab, { day });
+    const result = await api(tab, { day });
+    if (!result || r !== revision) return;
+    rows = result;
+    if (tab === "find") {
+      const data = await api("alerts");
+      if (!data || r !== revision) return;
+      targets = data.targets;
+    }
   } catch (e) {
     if (r === revision)
       $("results").textContent = "Could not load rides. Please refresh.";
@@ -401,6 +413,8 @@ ${restricted ? '<span class="core-badge"><svg aria-hidden="true" viewBox="0 0 20
 <div class="row" style="justify-content:space-between"><div><small>${time.toLocaleDateString(undefined, { dateStyle: "medium" })}</small><b>${time.toLocaleTimeString(undefined, { timeStyle: "short" })}</b></div><mark>${d.seats ? d.seats + (d.seats === 1 ? " Seat Left" : " Seats Left") : "Full · 0 Seats"}</mark></div>
 ${confirmed.length ? `<div class="roster"><b>Confirmed Passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
 ${d.photo ? '<details><summary>Car Photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
+${!past && !mine && !booked && !d.seats ? watchControl(id) : ""}
+${booked && !past ? `<button class="watch" onclick="cancelSeat(${id},'${tab}')">Cancel Seat</button>` : ""}
 ${booked ? '<p style="margin:16px 0 0"><b>Seat Booked</b>' + (live ? "" : " · Driver Unpublished This Ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View Ride &amp; Book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book A Seat</button></details>` : ""}
 ${
   mine
@@ -411,7 +425,7 @@ ${
         },
       )
       .join("") ||
-    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No Rides For This Date" : "No Rides Yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + ". Post your own ride for this day." : "Your published rides and drafts will appear here."}</p><button onclick="page('share')">${tab === "find" ? "Post A Ride" : "Share A Ride"}</button></section>`;
+    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No Rides For This Date" : "No Rides Yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + "." : "Your published rides and drafts will appear here."}</p>${tab === "find" ? watchControl(0) : ""}<button onclick="page('share')">${tab === "find" ? "Post A Ride" : "Share A Ride"}</button></section>`;
   for (const button of view.querySelectorAll("[data-edit]")) {
     const ride = rows.find((row) => row.id === Number(button.dataset.edit));
     button.onclick = () => editRide(ride);
@@ -475,4 +489,124 @@ async function bookSeat(button, id) {
 async function toggleRide(id, version) {
   if (await api("toggle", { id, version })) page("mine");
 }
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+let targets = [];
+const pushHelp =
+  "Alerts are saved in Tandem. For phone notifications, allow notifications in browser settings. On iPhone, add Tandem to your Home Screen and open it there.";
+async function enablePush() {
+  if (!(
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window
+  ))
+    return false;
+  try {
+    if ((await Notification.requestPermission()) !== "granted") return false;
+    await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    const sub =
+      (await reg.pushManager.getSubscription()) ||
+      (await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: user.pushKey,
+      }));
+    user.subscribed = !!(await api("subscribe", sub.toJSON()));
+    return user.subscribed;
+  } catch {
+    return false;
+  }
+}
+async function switchPush() {
+  if (user.subscribed) {
+    await api("unsubscribe");
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      await sub?.unsubscribe().catch(() => {});
+    }
+    user.subscribed = false;
+    await inbox("Push disabled on this device.");
+  } else
+    await inbox(
+      (await enablePush()) ? "Push enabled on this device." : pushHelp,
+    );
+}
+function watchControl(id) {
+  const watching = targets.includes(id ? "ride:" + id : day);
+  return `<button class="watch" onclick="watchRide(this,${id},${!watching})">${watching ? "Stop Alerts" : "Notify Me"}</button><small role="status">${watching ? "Alerts on." : id ? "Get notified when a seat opens." : "Get notified when a ride is listed for this date."}</small>`;
+}
+async function watchRide(button, id, enabled) {
+  button.disabled = true;
+  const chosenDay = day;
+  const permission =
+    enabled && !user.subscribed
+      ? enablePush()
+      : Promise.resolve(user.subscribed);
+  try {
+    if (!(await api("watch", { id, day: chosenDay, enabled }))) return;
+    const target = id ? "ride:" + id : chosenDay;
+    targets = targets.filter((t) => t !== target);
+    if (enabled) targets.push(target);
+    button.textContent = enabled ? "Stop Alerts" : "Notify Me";
+    button.onclick = () => watchRide(button, id, !enabled);
+    button.nextElementSibling.textContent = enabled
+      ? (await permission)
+        ? "Push and in-app alerts on."
+        : pushHelp
+      : "Alerts off.";
+  } finally {
+    button.disabled = false;
+  }
+}
+async function inbox(message = "") {
+  const ticket = ++revision;
+  const data = await api("alerts");
+  if (!data || ticket !== revision) return;
+  targets = data.targets;
+  $("err").textContent = "";
+  view.innerHTML = `<button class="link" onclick="page('find')">← Back To Rides</button>
+ <h1>Alerts</h1><p>Get booking, cancellation, full ride and trip updates. Choose Notify Me to follow a date or a full ride.</p>
+ <button onclick="switchPush()">${user.subscribed ? "Disable Push" : "Enable Push"}</button><small role="status">${safe(message || (user.subscribed ? "Push is enabled for this login." : "On iPhone, open Tandem from your Home Screen to enable push."))}</small>
+ <h2>Watching</h2><div id="watching"></div>
+ <h2>Recent Alerts</h2>${data.items.map((item) => `<article><b>${safe(item.title)}</b><p>${safe(item.body)}</p><small>${new Date(item.created).toLocaleString()}</small><button onclick="openDay('${item.day}')">View Rides</button></article>`).join("") || "<p>No alerts yet.</p>"}`;
+  $("watching").textContent = targets.length ? "" : "No active alerts.";
+  for (const target of targets) {
+    const button = document.createElement("button");
+    button.textContent =
+      "Stop Alerts · " +
+      (target.startsWith("ride:")
+        ? "Ride #" + target.slice(5)
+        : display("day", target));
+    button.onclick = async () => {
+      await api("watch", {
+        enabled: false,
+        ...(target.startsWith("ride:")
+          ? { id: Number(target.slice(5)) }
+          : { day: target }),
+      });
+      await inbox();
+    };
+    $("watching").append(button);
+  }
+  window.scrollTo(0, 0);
+}
+function openDay(value) {
+  day = value;
+  sessionStorage.travelDay = day;
+  page("find");
+}
+async function cancelSeat(id, tab) {
+  if (
+    confirm("Cancel your booking and release your seat?") &&
+    (await api("cancel", { id }))
+  )
+    await loadRides(tab);
+}
+const linkedDay = new URLSearchParams(location.search).get("day");
+if (/^\d{4}-\d{2}-\d{2}$/.test(linkedDay)) {
+  sessionStorage.travelDay = linkedDay;
+  history.replaceState(null, "", "/");
+}
+
 init();

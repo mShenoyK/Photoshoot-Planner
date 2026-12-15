@@ -1,3 +1,5 @@
+import * as push from "web-push";
+import { readFileSync } from "node:fs";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { randomBytes, createHmac } from "node:crypto";
@@ -48,6 +50,97 @@ select true,case when count(*)=1 then min(id) end from members where lower(trim(
 on conflict do nothing`,
   "Mohith",
 );
+for (const statement of readFileSync("alerts.sql", "utf8").split("\n--\n"))
+  await query(statement);
+await query(
+  "insert into push_config values(1,$1) on conflict do nothing",
+  JSON.stringify(push.generateVAPIDKeys()),
+);
+const [{ keys }] = await query("select keys from push_config where id=1");
+push.setVapidDetails(
+  "https://tandem-carpool.onrender.com",
+  keys.publicKey,
+  keys.privateKey,
+);
+const subscription = z.object({
+  endpoint: z
+    .string()
+    .max(2000)
+    .url()
+    .refine((value) => {
+      const u = new URL(value);
+      return (
+        u.protocol === "https:" &&
+        !u.port &&
+        !u.username &&
+        !u.password &&
+        /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)$/.test(
+          u.hostname,
+        )
+      );
+    }),
+  keys: z.object({
+    p256dh: z.string().regex(/^B[A-Za-z0-9_-]{86}$/),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+  }),
+});
+let draining = false;
+async function deliver() {
+  if (draining) return;
+  draining = true;
+  try {
+    const jobs = await query(`with picked as (
+ select alert,endpoint from deliveries where due<=now() and attempt<5 order by due limit 24 for update skip locked
+ ), claimed as (update deliveries d set attempt=attempt+1,due=now()+interval '60 seconds'*(attempt+1)
+ from picked p where p.alert=d.alert and p.endpoint=d.endpoint returning d.*)
+ select c.*,a.title,a.body,a.id,r.details->>'day' as day,v.subscription
+ from claimed c join alerts a on a.id=c.alert join devices v on v.endpoint=c.endpoint
+ join sessions s on s.token=v.sid and s.member=a.recipient join members m on m.id=s.member
+ join rides r on r.id=a.ride where s.expires>now() and (not r.restricted or m.core)
+ and a.created>now()-interval '1 hour'`);
+    await Promise.all(
+      jobs.map(
+        async ({ subscription, endpoint, id, title, body, day, attempt }) => {
+          try {
+            await push.sendNotification(
+              subscription,
+              JSON.stringify({ id, title, body, day }),
+              { TTL: 1800, timeout: 10000 },
+            );
+          } catch (error) {
+            const code = (error as { statusCode?: number }).statusCode;
+            if (code === 410 || code === 404) {
+              await query("delete from devices where endpoint=$1", endpoint);
+              return;
+            }
+            console.warn("Push delivery failed", code ?? "network");
+            if (attempt < 5) return;
+          }
+          await query(
+            "delete from deliveries where alert=$1 and endpoint=$2",
+            id,
+            endpoint,
+          );
+        },
+      ),
+    );
+  } catch {
+    console.error("Unable to process push deliveries");
+  } finally {
+    draining = false;
+  }
+}
+setInterval(deliver, 15000).unref();
+setInterval(async () => {
+  try {
+    await query("delete from alerts where created<now()-interval '30 days'");
+    await query("delete from deliveries where attempt>=5");
+    await query("delete from sessions where expires<now()");
+  } catch {
+    console.error("Alert cleanup failed");
+  }
+}, 3600000).unref();
+
 const app = express();
 if (RENDER) app.set("trust proxy", 1);
 app.use(express.static("public"));
@@ -144,6 +237,83 @@ app.post("/:action", async (req, res) => {
       token,
     );
     if (!user) return fail("Please sign in.", 401);
+    if (
+      ["book", "cancel", "create", "modify", "toggle", "membership"].includes(a)
+    )
+      res.once("finish", deliver);
+    if (a === "subscribe") {
+      const sub = subscription.parse(b);
+      await query(
+        `insert into devices values($1,$2,$3) on conflict(endpoint) do update set sid=excluded.sid,subscription=excluded.subscription`,
+        sub.endpoint,
+        token,
+        JSON.stringify(sub),
+      );
+      return res.json({});
+    }
+    if (a === "unsubscribe") {
+      await query("delete from devices where sid=$1", token);
+      return res.json({});
+    }
+    if (a === "alerts") {
+      const watches = await query(
+        `select target from watches where member=$1 and (target>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD') and target not like 'ride:%' or exists(select 1 from rides where 'ride:'||id=target and (not restricted or $2) and details->>'day'>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD')))`,
+        user.id,
+        user.core,
+      );
+      const items = await query(
+        `select a.id,title,body,created,r.details->>'day' as day from alerts a join rides r on r.id=a.ride where recipient=$1 and (not restricted or $2) order by a.id desc limit 50`,
+        user.id,
+        user.core,
+      );
+      return res.json({ items, targets: watches.map((w) => w.target) });
+    }
+    if (a === "watch") {
+      const target = b.id
+        ? "ride:" + z.int().positive().parse(b.id)
+        : z.iso.date().parse(b.day);
+      if (!z.boolean().parse(b.enabled))
+        await query(
+          "delete from watches where member=$1 and target=$2",
+          user.id,
+          target,
+        );
+      else {
+        if (b.id) {
+          const [ride] = await query(
+            `select id from rides where id=$1 and live and owner<>$2 and not ($2=any(passengers)) and (not restricted or $3) and cardinality(passengers)=(details->>'seats')::int`,
+            b.id,
+            user.id,
+            user.core,
+          );
+          if (!ride)
+            return fail(
+              "Ride availability changed. Refresh to check seats.",
+              409,
+            );
+        }
+        await query(
+          "insert into watches values($1,$2) on conflict do nothing",
+          user.id,
+          target,
+        );
+      }
+      return res.json({});
+    }
+    if (a === "cancel") {
+      const rows = await query(
+        `update rides set passengers=array_remove(passengers,$1)
+ where id=$2 and $1=any(passengers) and (not restricted or $3)
+ and (details->>'day')||' '||(details->>'time')>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI') returning id`,
+        user.id,
+        z.int().positive().parse(b.id),
+        user.core,
+      );
+      return rows.length
+        ? res.json({})
+        : fail("This reservation cannot be cancelled.", 409);
+    }
+
     if (["users", "membership", "reset"].includes(a)) {
       if (!user.admin) return fail("Admin access required.", 403);
       if (a === "users")
@@ -197,7 +367,15 @@ app.post("/:action", async (req, res) => {
         user.id,
       );
       const car = last ? vehicle.parse(last.details) : null;
-      if (a === "me") return res.json({ ...user, car });
+      if (a === "me")
+        return res.json({
+          ...user,
+          car,
+          pushKey: keys.publicKey,
+          subscribed: !!(
+            await query("select 1 from devices where sid=$1", token)
+          ).length,
+        });
       const restricted =
         z.enum(["everyone", "core"]).default("everyone").parse(b.audience) ===
         "core";

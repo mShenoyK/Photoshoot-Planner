@@ -30,6 +30,14 @@ try {
   }
   await calendar(p);
   await p.getByText(/No rides are available on/).waitFor();
+  assert.equal(await p.getByText("Notify Me").count(), 1);
+  await p.context().grantPermissions([], { origin: "http://localhost:3000" });
+  await click("Notify Me");
+  await p.getByText("Stop Alerts", { exact: true }).waitFor();
+  await click("Alerts");
+  await p.getByText(/Stop Alerts ·/).click();
+  await p.getByText("No active alerts.").waitFor();
+  await click("← Back To Rides");
   await click("Post A Ride");
   assert.equal(await p.inputValue("[name=day]"), day);
   assert.equal(await p.inputValue("[name=seats]"), "4");
@@ -102,6 +110,22 @@ try {
       return ctx;
     }),
   );
+  const alerts = async (ctx) =>
+    (await (await call(ctx, "alerts", {})).json()).items;
+  if (process.env.TEST_PUSH_MOCK) {
+    const { createECDH, randomBytes } = await import("node:crypto");
+    const subscription = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/mock",
+      keys: {
+        p256dh: createECDH("prime256v1").generateKeys("base64url"),
+        auth: randomBytes(16).toString("base64url"),
+      },
+    };
+    assert.equal(
+      (await call(p.context(), "subscribe", subscription)).status(),
+      200,
+    );
+  }
   const passenger = await riders[0].newPage();
   passenger.setDefaultTimeout(4000);
   await passenger.goto("http://localhost:3000");
@@ -148,6 +172,11 @@ try {
     other.find((item) => item.id === ride.id).confirmed,
     expected,
   );
+  const waiting = riders[1 + outcomes.indexOf(409)];
+  assert.ok(
+    (await call(waiting, "watch", { id: ride.id, enabled: true })).ok(),
+  );
+  assert.match((await alerts(p.context()))[0].title, /Fully Booked/);
   const patch = { id: ride.id, version: ride.version, time: "08:30" };
   assert.equal((await call(riders[0], "modify", patch)).status(), 409);
   assert.equal(
@@ -174,6 +203,14 @@ try {
     seats: 0,
   });
   assert.equal((await call(p.context(), "modify", patch)).status(), 409);
+  for (const ctx of [waiting, riders[0]])
+    assert.equal((await alerts(ctx))[0].title, "Ride Updated");
+  passenger.once("dialog", (d) => d.accept());
+  await passenger.getByText("Cancel Seat").click();
+  await passenger.getByText("1 Seat Left").waitFor();
+  assert.equal((await alerts(waiting))[0].title, "Seat Available");
+  assert.equal((await alerts(p.context()))[0].title, "Seat Cancelled");
+  assert.equal(await book(riders[0]), 200);
   await click("Find A Ride");
   await p
     .locator("article")
@@ -219,6 +256,8 @@ try {
       .click();
     await admin.getByText("Member added.").waitFor();
     await member(true);
+    for (const ctx of riders.slice(0, 2))
+      assert.ok((await call(ctx, "watch", { day, enabled: true })).ok());
     await click("Share A Ride");
     await choose("audience", "Core Group Only");
     await choose("start", "Udupi - Kinnimulky");
@@ -232,6 +271,12 @@ try {
     const find = async (ctx) => (await call(ctx, "find", { day })).json();
     const [privateRide] = await find(riders[0]);
     assert.ok(privateRide.restricted);
+    assert.equal((await alerts(riders[0]))[0].title, "New Ride Available");
+    assert.ok(
+      !(await alerts(riders[1])).some(
+        (item) => item.title === "New Ride Available",
+      ),
+    );
     assert.deepEqual(await find(riders[1]), []);
     assert.equal(
       (await call(riders[1], "book", { id: privateRide.id })).status(),

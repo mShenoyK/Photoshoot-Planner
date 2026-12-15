@@ -13,3 +13,8 @@ Times use local departure wall time for a single community. Drivers set capacity
 The first migration binds the admin role to the unique existing Mohith account by ID. Missing or ambiguous matches leave administration disabled. Later signups never receive this role automatically. Active means an unexpired session exists. Resetting a PIN revokes all sessions for that account. Verify identities before resetting credentials.
 
 Add members individually in Admin. Only Core members can create, find and book Core rides. Removing a member unpublishes their restricted listings and releases their reserved Core seats. Everyone rides are unaffected. Existing routes are preserved.
+
+## Notifications
+Enable Push under Alerts on each signed-in device. On iOS 16.4 or later install to the Home Screen first. Device registrations expire with the login. Notify Me also works in-app without device permission. Date watches follow visible listings for that day and full ride watches follow openings until booking or opt-out. Drivers get bookings and cancellations with the final booking marked full. Confirmed passengers and ride watchers receive changes. Core access is checked before sending. Alerts contains up to 50 recent events from the last 30 days.
+
+PostgreSQL stores the VAPID key pair. Protect database backups and preserve push_config during migrations. alerts.sql runs on startup and queues events atomically with ride changes. Delivery is best effort with retries while the service is awake. Web Push providers and device permissions determine receipt. Set the VAPID subject in server.ts to your service URL when hosting elsewhere.
