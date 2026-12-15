@@ -327,7 +327,33 @@ try {
     await admin.getByText(/PIN reset[.]/).waitFor();
     assert.equal((await call(riders[0], "me", {})).status(), 401);
     assert.ok((await call(riders[0], "login", { pin: "4466" })).ok());
-    console.log("Admin, reset and Core checks passed");
+    // Test both notification choices with disposable accounts only.
+    const ben = users.find(u=>u.name==="Ben");
+    const payload={id:ben.id,notify:false,confirmed:true,current:process.env.TEST_ADMIN_PIN};
+    assert.equal((await call(driver,"deactivate",payload)).status(),403);
+    const self=await (await call(admin.context(),"me",{})).json();
+    assert.equal((await call(admin.context(),"deactivate",{...payload,id:self.id})).status(),400);
+    const disable=async (account,choice)=>{
+      await admin.locator("[data-disable='"+account.id+"']").click();
+      const dialog=admin.getByRole("dialog");
+      await dialog.locator("[name=notice]").selectOption(choice);
+      await dialog.locator("[name=current]").fill(process.env.TEST_ADMIN_PIN);
+      await dialog.getByText("Confirm Deactivation").click();
+      await admin.getByText("Account #"+account.id+" deactivated.",{exact:false}).waitFor();
+      assert.equal(await admin.locator("[data-disable='"+account.id+"']").count(),0);
+    };
+    await disable(ben,"silent");
+    assert.equal((await call(riders[1],"me",{})).status(),401);
+    assert.equal((await find(driver))[0].details.seats,4);
+    const details={day,time:"08:00",start:"Udupi - Jodukatte",end:"Infosys Nethra (Mudipu)",seats:4,make:"Sample",plate:"TEST",photo:"",trim:"EV"};
+    for(const live of [true,false])assert.ok((await call(riders[0],"create",{...details,live})).ok());
+    const owned=(await find(riders[0])).find(r=>r.mine);
+    assert.ok((await call(riders[2],"book",{id:owned.id})).ok());
+    await disable(target,"notify");
+    assert.equal((await call(riders[0],"me",{})).status(),401);
+    assert.ok(!(await find(driver)).some(r=>r.id===owned.id));
+    assert.match((await alerts(riders[2]))[0].body,/seat has been cancelled/);
+    console.log("Admin, reset, Core and deactivation checks passed");
   }
   const samples = [
     "2098-09-01 07:00",

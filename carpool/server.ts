@@ -93,10 +93,10 @@ async function deliver() {
  select alert,endpoint from deliveries where due<=now() and attempt<5 order by due limit 24 for update skip locked
  ), claimed as (update deliveries d set attempt=attempt+1,due=now()+interval '60 seconds'*(attempt+1)
  from picked p where p.alert=d.alert and p.endpoint=d.endpoint returning d.*)
- select c.*,a.title,a.body,a.id,r.details->>'day' as day,v.subscription
+ select c.*,a.title,a.body,a.id,coalesce(r.details->>'day',a.removed_day) as day,v.subscription
  from claimed c join alerts a on a.id=c.alert join devices v on v.endpoint=c.endpoint
  join sessions s on s.token=v.sid and s.member=a.recipient join members m on m.id=s.member
- join rides r on r.id=a.ride where s.expires>now() and (not r.restricted or m.core)
+ left join rides r on r.id=a.ride where s.expires>now() and not m.deactivated and (not coalesce(r.restricted,a.core_only) or m.core)
  and a.created>now()-interval '1 hour'`);
     await Promise.all(
       jobs.map(
@@ -159,6 +159,10 @@ app.use(
     message: { error: "Too many attempts. Try again in 15 minutes." },
   }),
 );
+app.use("/deactivate", rateLimit({
+  windowMs: 900000, limit: 8,
+  message: {error:"Too many attempts. Try again in 15 minutes."}
+}));
 app.use(express.json({ limit: "1mb" }));
 const field = z.string().trim().min(1).max(100);
 const picture = z
@@ -208,7 +212,9 @@ app.post("/:action", async (req, res) => {
               picture.parse(b.avatar),
               hash,
             )
-          : await query("select id from members where pin=$1", hash);
+          : await query("select id,deactivated,notify_disabled from members where pin=$1", hash);
+      if (user?.deactivated)
+        return fail(user.notify_disabled ? "Your Tandem account was deactivated. Your rides and bookings have been removed. Contact the admin for help." : "PIN not recognized.");
       if (!user)
         return fail(
           a === "register" ? "Choose a different PIN." : "PIN not recognized.",
@@ -233,12 +239,12 @@ app.post("/:action", async (req, res) => {
       return res.json({});
     }
     const [user] = await query(
-      "select id,name,avatar,core,exists(select 1 from app_admin where member_id=id) as admin from members join sessions on member=id where token=$1 and expires>now()",
+      "select id,name,avatar,core,exists(select 1 from app_admin where member_id=id) as admin from members join sessions on member=id where token=$1 and expires>now() and not deactivated",
       token,
     );
     if (!user) return fail("Please sign in.", 401);
     if (
-      ["book", "cancel", "create", "modify", "publish", "unpublish", "membership"].includes(a)
+      ["book", "cancel", "create", "modify", "publish", "unpublish", "membership", "deactivate"].includes(a)
     )
       res.once("finish", deliver);
     if (a === "subscribe") {
@@ -262,7 +268,7 @@ app.post("/:action", async (req, res) => {
         user.core,
       );
       const items = await query(
-        `select a.id,title,body,created,r.details->>'day' as day from alerts a join rides r on r.id=a.ride where recipient=$1 and (not restricted or $2) order by a.id desc limit 50`,
+        `select a.id,title,body,created,coalesce(r.details->>'day',a.removed_day) as day from alerts a left join rides r on r.id=a.ride where recipient=$1 and (not coalesce(r.restricted,a.core_only) or $2) order by a.id desc limit 50`,
         user.id,
         user.core,
       );
@@ -314,12 +320,12 @@ app.post("/:action", async (req, res) => {
         : fail("This reservation cannot be cancelled.", 409);
     }
 
-    if (["users", "membership", "reset"].includes(a)) {
+    if (["users", "membership", "reset", "deactivate"].includes(a)) {
       if (!user.admin) return fail("Admin access required.", 403);
       if (a === "users")
         return res.json(
           await query(
-            `select id,name,core,exists(select 1 from sessions where member=id and expires>now()) as active from members order by lower(name),id`,
+            `select id,name,core,deactivated,not deactivated and exists(select 1 from sessions where member=id and expires>now()) as active from members order by lower(name),id`,
           ),
         );
       const id = z.int().positive().parse(b.id);
@@ -327,7 +333,7 @@ app.post("/:action", async (req, res) => {
         const core = z.boolean().parse(b.core);
         const rows = await query(
           `with changed as (
-          update members set core=$2 where id=$1 returning id
+          update members set core=$2 where id=$1 and not deactivated returning id
         ), cleanup as (
           update rides set passengers=case when owner=$1 then array[]::integer[] else array_remove(passengers,$1) end,live=case when owner=$1 then false else live end,version=version+1
           where restricted and not $2 and (owner=$1 or $1=any(passengers)) and exists(select 1 from changed)
@@ -344,10 +350,28 @@ app.post("/:action", async (req, res) => {
         pinHash(b.current),
       );
       if (!admin) return fail("Check your admin PIN.", 403);
+      if (a === "deactivate") {
+        const notify = z.boolean().parse(b.notify);
+        if (b.confirmed !== true) return fail("Confirm deactivation first.");
+        const [result] = await query("select tandem_disable($1,$2) as subscriptions", id, notify);
+        if (!result.subscriptions) return fail("Account unavailable or already deactivated.",409);
+        const finalNotice = JSON.stringify({
+          id: "account-disabled",
+          title: "Account Deactivated",
+          body: "Your Tandem account was deactivated. Your rides and bookings have been removed.",
+          day: ""
+        });
+        const results = await Promise.allSettled(
+          (result.subscriptions as z.infer<typeof subscription>[]).map(device =>
+            push.sendNotification(device, finalNotice, {TTL: 3600, timeout: 8000})
+          )
+        );
+        return res.json({pushAccepted: results.some(r => r.status === "fulfilled")});
+      }
       try {
         const rows = await query(
           `with changed as (
-          update members set pin=$2 where id=$1 and pin<>$2 returning id
+          update members set pin=$2 where id=$1 and not deactivated and pin<>$2 returning id
         ), revoked as (delete from sessions where member in(select id from changed))
         select id from changed`,
           id,

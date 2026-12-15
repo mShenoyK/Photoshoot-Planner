@@ -21,7 +21,7 @@ declare
  actor int;
  driver_title text;
 begin
- if tg_op='UPDATE' and new.live and old.passengers<>new.passengers then
+ if tg_op='UPDATE' and future and new.live and old.passengers<>new.passengers then
    if cardinality(new.passengers)>cardinality(old.passengers) then
      actor:=new.passengers[cardinality(new.passengers)];
      driver_title:=case when remaining=0 then 'Seat Confirmed · Fully Booked' else 'Seat Confirmed' end;
@@ -63,3 +63,66 @@ begin
 end $$;
 --
 create or replace trigger tandem_ride_changes after insert or update on rides for each row execute function tandem_alerts();
+
+--
+alter table members add column if not exists deactivated boolean not null default false;
+--
+alter table members add column if not exists notify_disabled boolean not null default false;
+--
+alter table alerts add column if not exists removed_day text;
+--
+alter table alerts add column if not exists core_only boolean not null default false;
+--
+create or replace function tandem_disable(target_id int, send_notice boolean)
+returns jsonb language plpgsql as $$
+declare
+  endpoints jsonb := '[]'::jsonb;
+begin
+  update members set deactivated=true, core=false, notify_disabled=send_notice
+    where id=target_id and not deactivated
+      and not exists(select 1 from app_admin where member_id=target_id);
+  if not found then return null; end if;
+
+  if send_notice then
+    select coalesce(jsonb_agg(d.subscription),'[]'::jsonb) into endpoints
+    from devices d join sessions s on s.token=d.sid
+    where s.member=target_id and s.expires>now();
+  end if;
+  delete from sessions where member=target_id;
+  delete from watches where member=target_id;
+  delete from alerts where recipient=target_id;
+
+  -- Lock the affected rides before snapshotting cancellation recipients.
+  perform id from rides where owner=target_id or target_id=any(passengers) order by id for update;
+  delete from alerts a using rides r where a.ride=r.id and r.owner=target_id;
+  -- Normal ride triggers queue passenger, driver and seat availability alerts.
+  update rides set live=false, passengers=array[]::integer[], version=version+1
+    where owner=target_id and live and
+      (details->>'day')||' '||(details->>'time') >= to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI');
+  -- Preserve new alerts and pending deliveries independently of deleted rides.
+  update alerts a set removed_day=r.details->>'day',core_only=r.restricted,ride=null
+    from rides r where a.ride=r.id and r.owner=target_id;
+  delete from watches w using rides r where r.owner=target_id and w.target='ride:'||r.id;
+  delete from rides where owner=target_id;
+  update rides set passengers=array_remove(passengers,target_id)
+    where target_id=any(passengers);
+  return endpoints;
+end $$;
+--
+create or replace function tandem_guard_member() returns trigger language plpgsql as $$
+declare
+  actor_id int;
+begin
+  if tg_op='INSERT' then
+    actor_id:=new.owner;
+  elsif cardinality(new.passengers)>cardinality(old.passengers) then
+    actor_id:=new.passengers[cardinality(new.passengers)];
+  else
+    return new;
+  end if;
+  perform id from members where id=actor_id and not deactivated for share;
+  if not found then raise exception 'Account unavailable'; end if;
+  return new;
+end $$;
+--
+create or replace trigger tandem_guard_ride before insert or update on rides for each row execute function tandem_guard_member();

@@ -163,7 +163,9 @@ async function adminPage(message = "") {
   <h2>Users · ${users.filter((u) => u.active).length} Active Of ${users.length}</h2><small>Active means a login session is still valid.</small>
   ${users
     .map(
-      (u) => `<article><b>${safe(u.name)} ${u.id === user.id ? "(you)" : ""}</b>
+      (u) => u.deactivated
+        ? `<article><b>${safe(u.name)}</b><small>Account #${u.id} · Deactivated</small></article>`
+        : `<article><b>${safe(u.name)} ${u.id === user.id ? "(you)" : ""}</b>
   <small>Account #${u.id} · ${u.active ? "Active" : "Signed Out"} · ${u.core ? "Core Member" : "Outside Core"}</small>
   <button onclick="membership(${u.id},${!u.core})">${u.core ? "Remove From Core" : "Add To Core"}</button>
   ${
@@ -173,12 +175,69 @@ async function adminPage(message = "") {
   <small>Verify this user’s identity first. Resetting signs them out on all devices.</small>
   <input type="hidden" name="id" value="${u.id}">
   ${["Your Admin PIN", "New PIN For This User", "Repeat New PIN"].map((title, i) => `<label>${title}<input required type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" name="${["current", "pin", "repeat"][i]}"></label>`).join("")}
-  <button class="primary">Reset PIN And Sign Out User</button></form></details>`
+  <button class="primary">Reset PIN And Sign Out User</button></form></details><button class="link" style="color:#b42318" data-disable="${u.id}">Deactivate User</button>`
   }
   </article>`,
     )
     .join("")}`;
+  for (const button of view.querySelectorAll("[data-disable]")) {
+    button.onclick = () => deactivateDrawer(users.find(u => u.id === Number(button.dataset.disable)));
+  }
   window.scrollTo(0, 0);
+}
+function deactivateDrawer(member) {
+  sheet.innerHTML = `<div class="grip"></div>
+    <h2 id="drawerTitle">Deactivate User?</h2>
+    <b>${safe(member.name)} · Account #${member.id}</b>
+    <p>This signs the user out, blocks login and removes them from Core. All their rides, drafts and seat bookings, including past trips, will be permanently removed.</p>
+    <p>Other affected passengers and drivers will receive cancellation alerts for upcoming trips.</p>
+    <form id="disableAccount">
+      <label>User Notification<select required name="notice">
+        <option value="">Choose An Option</option>
+        <option value="notify">Notify User</option>
+        <option value="silent">Do Not Notify User</option>
+      </select></label>
+      <small>Notify User sends a push where enabled and shows a message on the next login attempt. Silent deactivation sends neither to this user.</small>
+      <label>Your Admin PIN<input type="password" name="current" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></label>
+      <p role="alert" id="disableError"></p>
+      <button type="button" onclick="sheet.close()">Cancel</button>
+      <button type="submit" class="primary" style="background:#b42318">Confirm Deactivation</button>
+    </form>`;
+  const form = $("disableAccount");
+  form.onsubmit = async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (form.busy) return;
+    const notify = form.elements.notice.value === "notify";
+    const current = form.elements.current.value;
+    form.elements.current.value = "";
+    const error = $("disableError");
+    error.textContent = "";
+    form.busy = true;
+    for (const el of form.elements) el.disabled = true;
+    const prior = sheet.onclick;
+    sheet.onclick = null;
+    sheet.oncancel = e => e.preventDefault();
+    try {
+      const result = await api("deactivate", {id:member.id, current, notify, confirmed:true});
+      sheet.close();
+      if (!result) return;
+      sheet.innerHTML = "";
+      const status = !notify ? "No notice sent to this user." :
+        result.pushAccepted ? "Push accepted for delivery. Login notice enabled." :
+        "No push delivered. A notice will appear on login.";
+      await adminPage("Account #" + member.id + " deactivated. " + status);
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      sheet.onclick = prior;
+      sheet.oncancel = null;
+      form.busy = false;
+      for (const el of form.elements) el.disabled = false;
+    }
+  };
+  sheet.showModal();
+  sheet.scrollTop = 0;
 }
 async function membership(id, core) {
   if (
