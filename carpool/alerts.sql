@@ -21,7 +21,7 @@ declare
  actor int;
  driver_title text;
 begin
- if tg_op='UPDATE' and old.passengers<>new.passengers then
+ if tg_op='UPDATE' and new.live and old.passengers<>new.passengers then
    if cardinality(new.passengers)>cardinality(old.passengers) then
      actor:=new.passengers[cardinality(new.passengers)];
      driver_title:=case when remaining=0 then 'Seat Confirmed · Fully Booked' else 'Seat Confirmed' end;
@@ -36,8 +36,9 @@ begin
    union all
    select m.id,
     case when opened then 'Ride Published' when not new.live then 'Ride Unpublished' else 'Ride Updated' end,
+    case when not new.live then 'Your confirmed seat has been cancelled. ' else '' end||
     info||case when new.restricted then ' · Core Group Only' else ' · Everyone' end
-   from members m where changed and m.id=any(new.passengers) and (not new.restricted or m.core)
+   from members m where changed and m.id=any(case when new.live then new.passengers else old.passengers end) and (not new.restricted or m.core)
    union all
    select m.id,
      case when w.target=d then 'New Ride Available'
@@ -55,6 +56,9 @@ begin
  insert into deliveries(alert,endpoint)
  select saved.id,devices.endpoint from saved join sessions on sessions.member=saved.recipient
  join devices on devices.sid=sessions.token where expires>now();
+ if not new.live then
+   delete from watches where target='ride:'||new.id;
+ end if;
  return new;
 end $$;
 --

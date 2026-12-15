@@ -220,22 +220,27 @@ try {
   assert.equal((await alerts(p.context()))[0].title, "Seat Cancelled");
   assert.equal(await book(riders[0]), 200);
   await click("Find A Ride");
-  await p
-    .locator("article")
-    .filter({ hasText: "Full · 0 Seats" })
-    .locator("summary")
-    .click();
-  await click("Unpublish");
-  await p.getByText(/Unpublished ·/).waitFor();
-  await click("Find A Ride");
+  await p.waitForSelector("article");
+  assert.equal(await p.locator("[data-unpublish]").count(),0);
+  await click("My Rides");
+  await fullRide.locator("summary").click();
+  await fullRide.getByText("Unpublish").click();
+  await p.getByText("Confirmed Seats: 3").waitFor();
+  await click("Keep Published");
+  assert.equal((await (await call(riders[0],"mine",{})).json()).length,1);
+  await fullRide.getByText("Unpublish").click();
+  await click("Unpublish Ride");
   await p.getByText("4 Seats Left").waitFor();
-  assert.equal(await p.locator("article").count(), 1);
+  assert.equal(await p.locator("article").count(),1);
+  for (const ctx of [riders[0],riders[3],riders[1+outcomes.indexOf(200)]]) {
+    assert.deepEqual(await (await call(ctx,"mine",{})).json(),[]);
+    assert.match((await alerts(ctx))[0].body,/seat has been cancelled/);
+  }
+  assert.equal(await book(riders[0]),409);
   await p.click("summary");
   await click("Unpublish");
-  await p
-    .getByText(/Unpublished ·/)
-    .first()
-    .waitFor();
+  await click("Unpublish Ride");
+  await p.getByText("No Rides Yet").waitFor();
   await click("Find A Ride");
   await p.getByText("No Rides For This Date").waitFor();
   if (process.env.TEST_ADMIN_PIN) {
@@ -341,7 +346,7 @@ try {
           start: "Udupi - Jodukatte",
           end: "Infosys Nethra (Mudipu)",
           seats: 4,
-          live: false,
+          live: true,
         })
       ).ok(),
     );

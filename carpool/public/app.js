@@ -129,7 +129,7 @@ document.onsubmit = async (e) => {
       user.car = saved.car;
       day = b.day;
       sessionStorage.travelDay = day;
-      page("mine");
+      page(b.live ? "mine" : "share");
     } else init();
   } finally {
     f.busy = false;
@@ -353,7 +353,16 @@ async function page(tab) {
 ${picker("start")}${picker("end", destination)}${picker("audience", user.core ? "" : "everyone")}
 ${picker("day", day)}<div class="row">${picker("time", "06:30")}${picker("seats", "4")}</div>
 ${user.subscribed ? "" : "<small>For booking and cancellation notifications, turn on push in Alerts.</small>"}
-<button class="primary" value="publish">Publish Ride</button><button value="draft">Save Unpublished</button></form>`;
+<button class="primary" value="publish">Publish Ride</button><button value="draft">Save Draft</button></form><div id="drafts"></div>`;
+    const drafts=await api("drafts");
+    if(!drafts || ticket!==revision)return;
+    if(drafts.length){
+      $("drafts").innerHTML="<h2>Saved Drafts</h2>"+drafts.map(d=>
+        `<article><b>${display("day",d.day)} · ${display("time",d.time)}</b>
+        <p>${safe(d.start)} · ${d.restricted?"Core Group Only":"Everyone"}</p>
+        <button onclick="publishDraft(${d.id},${d.version})">Publish Ride</button></article>`
+      ).join("");
+    }
   } else {
     view.innerHTML +=
       tab === "find"
@@ -418,17 +427,21 @@ ${booked && !past ? `<button class="watch" data-cancel="${id}">Cancel Seat</butt
 ${booked ? '<p style="margin:16px 0 0"><b>Seat Booked</b>' + (live ? "" : " · Driver Unpublished This Ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View Ride &amp; Book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book A Seat</button></details>` : ""}
 ${
   mine
-    ? `<details><summary>${live ? "Published" : "Unpublished"} · Manage Ride</summary>
-<div class="row">${tab === "mine" ? `<button data-edit="${id}">Modify</button>` : ""}<button onclick="toggleRide(${id},${version})">${live ? "Unpublish" : "Publish"}</button></div></details>`
+    && tab === "mine" ? `<details><summary>Published · Manage Ride</summary>
+<div class="row"><button data-edit="${id}">Modify</button><button data-unpublish="${id}">Unpublish</button></div></details>`
     : ""
 }</article>`;
         },
       )
       .join("") ||
-    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No Rides For This Date" : "No Rides Yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + "." : "Your published rides and drafts will appear here."}</p>${tab === "find" ? watchControl(0) : ""}<button onclick="page('share')">${tab === "find" ? "Post A Ride" : "Share A Ride"}</button></section>`;
+    `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No Rides For This Date" : "No Rides Yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + "." : "Your published rides and bookings will appear here."}</p>${tab === "find" ? watchControl(0) : ""}<button onclick="page('share')">${tab === "find" ? "Post A Ride" : "Share A Ride"}</button></section>`;
   for (const button of view.querySelectorAll("[data-cancel]")) {
     const ride = rows.find((row) => row.id === Number(button.dataset.cancel));
     button.onclick = () => cancelSeat(button, ride, tab);
+  }
+  for (const button of view.querySelectorAll("[data-unpublish]")) {
+    const ride = rows.find(row=>row.id===Number(button.dataset.unpublish));
+    button.onclick=()=>confirmUnpublish(button,ride);
   }
   for (const button of view.querySelectorAll("[data-edit]")) {
     const ride = rows.find((row) => row.id === Number(button.dataset.edit));
@@ -490,8 +503,27 @@ async function bookSeat(button, id) {
     if (current === revision) await loadRides("find");
   }
 }
-async function toggleRide(id, version) {
-  if (await api("toggle", { id, version })) page("mine");
+async function publishDraft(id,version) {
+  if(await api("publish",{id,version}))page("mine");
+}
+function confirmUnpublish(button,{id,version,details:d,confirmed}) {
+  sheet.innerHTML=`<div class="grip"></div>
+    <h2 id="drawerTitle">Unpublish Ride?</h2>
+    <p>${display("day",d.day)} · ${display("time",d.time)}<br>${safe(d.start)} → ${safe(d.end)}</p>
+    <b>Confirmed Seats: ${confirmed.length}</b>
+    <p>This will remove the ride from My Rides and Find A Ride. All confirmed bookings will be cancelled and passengers will be notified. This cannot be undone.</p>
+    <button autofocus onclick="sheet.close()">Keep Published</button>
+    <button class="primary" style="background:#b42318" id="confirmUnpublish">Unpublish Ride</button>`;
+  $("confirmUnpublish").onclick=async()=>{
+    const ticket=revision;
+    sheet.close();
+    button.disabled=true;
+    try {
+      if(await api("unpublish",{id,version,confirmed:true}) && ticket===revision) await page("mine");
+    } finally {button.disabled=false;}
+  };
+  sheet.showModal();
+  sheet.scrollTop=0;
 }
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});

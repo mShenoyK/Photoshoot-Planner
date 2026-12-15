@@ -238,7 +238,7 @@ app.post("/:action", async (req, res) => {
     );
     if (!user) return fail("Please sign in.", 401);
     if (
-      ["book", "cancel", "create", "modify", "toggle", "membership"].includes(a)
+      ["book", "cancel", "create", "modify", "publish", "unpublish", "membership"].includes(a)
     )
       res.once("finish", deliver);
     if (a === "subscribe") {
@@ -257,7 +257,7 @@ app.post("/:action", async (req, res) => {
     }
     if (a === "alerts") {
       const watches = await query(
-        `select target from watches where member=$1 and (target>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD') and target not like 'ride:%' or exists(select 1 from rides where 'ride:'||id=target and (not restricted or $2) and details->>'day'>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD')))`,
+        `select target from watches where member=$1 and (target>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD') and target not like 'ride:%' or exists(select 1 from rides where live and 'ride:'||id=target and (not restricted or $2) and details->>'day'>=to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD')))`,
         user.id,
         user.core,
       );
@@ -329,7 +329,7 @@ app.post("/:action", async (req, res) => {
           `with changed as (
           update members set core=$2 where id=$1 returning id
         ), cleanup as (
-          update rides set passengers=array_remove(passengers,$1),live=case when owner=$1 then false else live end,version=version+1
+          update rides set passengers=case when owner=$1 then array[]::integer[] else array_remove(passengers,$1) end,live=case when owner=$1 then false else live end,version=version+1
           where restricted and not $2 and (owner=$1 or $1=any(passengers)) and exists(select 1 from changed)
         ) select id from changed`,
           id,
@@ -414,7 +414,7 @@ $1=any(passengers) as booked,live,version,name,avatar,owner=$1 as mine, departur
 from rides r join members m on owner=m.id
 cross join lateral (select (r.details->>'day') || ' ' || (r.details->>'time') as departure,
   to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI') as cutoff) schedule
-where (not restricted or (select core from members where id=$1)) and ${a === "mine" ? "(owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by ${a === "mine" ? "case when departure >= cutoff then departure end asc nulls last, departure desc" : "departure asc"}, r.id`,
+where (not restricted or (select core from members where id=$1)) and ${a === "mine" ? "live and (owner=$1 or $1=any(passengers))" : "live and details->>'day'=$2"} order by ${a === "mine" ? "case when departure >= cutoff then departure end asc nulls last, departure desc" : "departure asc"}, r.id`,
           user.id,
           ...(a === "mine" ? [] : [z.iso.date().parse(b.day)]),
         ),
@@ -434,7 +434,7 @@ where (not restricted or (select core from members where id=$1)) and ${a === "mi
         return fail("Choose a starting point, time or audience.");
       const rows = await query(
         `update rides set details=details || $4::jsonb, restricted=coalesce($5::boolean,restricted),version=version+1
-      where id=$1 and owner=$2 and version=$3
+      where id=$1 and owner=$2 and version=$3 and live
       and (not (restricted or coalesce($5,false)) or (select core from members where id=$2))
       and ($5 is not true or passengers <@ array(select id from members where core)) returning id`,
         id,
@@ -450,9 +450,25 @@ where (not restricted or (select core from members where id=$1)) and ${a === "mi
             409,
           );
     }
-    if (a === "toggle") {
+    if (a === "drafts") {
+      return res.json(await query(
+        `select id,version,details->>'day' as day,details->>'time' as time,
+                details->>'start' as start, restricted
+         from rides where owner=$1 and not live and version=1 and cardinality(passengers)=0
+         and (not restricted or $2) order by day,time`,user.id,user.core
+      ));
+    }
+    if (a === "publish" || a === "unpublish") {
+      if (a === "unpublish" && b.confirmed !== true)
+        return fail("Confirm unpublishing first.");
       const rows = await query(
-        "update rides set live=not live, version=version+1 where id=$1 and owner=$2 and (not restricted or (select core from members where id=$2)) and version=$3 returning id",
+        a === "publish"
+          ? `update rides set live=true, version=version+1
+             where id=$1 and owner=$2 and version=$3 and version=1 and not live
+             and cardinality(passengers)=0 and (not restricted or (select core from members where id=$2)) returning id`
+          : `update rides set live=false, passengers='{}'::integer[], version=version+1
+             where id=$1 and owner=$2 and version=$3 and live
+             and (not restricted or (select core from members where id=$2)) returning id`,
         z.int().parse(b.id),
         user.id,
         z.int().parse(b.version),
