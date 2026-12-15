@@ -414,7 +414,7 @@ ${restricted ? '<span class="core-badge"><svg aria-hidden="true" viewBox="0 0 20
 ${confirmed.length ? `<div class="roster"><b>Confirmed Passengers (${confirmed.length})</b><ul>${confirmed.map((person) => `<li>${safe(person)}</li>`).join("")}</ul></div>` : ""}
 ${d.photo ? '<details><summary>Car Photo</summary><img alt="Car" src="' + d.photo + '"></details>' : ""}
 ${!past && !mine && !booked && !d.seats ? watchControl(id) : ""}
-${booked && !past ? `<button class="watch" onclick="cancelSeat(${id},'${tab}')">Cancel Seat</button>` : ""}
+${booked && !past ? `<button class="watch" data-cancel="${id}">Cancel Seat</button>` : ""}
 ${booked ? '<p style="margin:16px 0 0"><b>Seat Booked</b>' + (live ? "" : " · Driver Unpublished This Ride") + "</p>" : !mine && d.seats ? `<details class="booking"><summary>View Ride &amp; Book</summary>Reserve one seat from ${safe(d.start)} to ${safe(d.end)}?<small>Your name will be visible to everyone who can view this ride.</small><button class="primary" onclick="bookSeat(this,${id})">Book A Seat</button></details>` : ""}
 ${
   mine
@@ -426,6 +426,10 @@ ${
       )
       .join("") ||
     `<section><img src="/drive.svg" alt=""><h2>${tab === "find" ? "No Rides For This Date" : "No Rides Yet"}</h2><p>${tab === "find" ? "No rides are available on " + day + "." : "Your published rides and drafts will appear here."}</p>${tab === "find" ? watchControl(0) : ""}<button onclick="page('share')">${tab === "find" ? "Post A Ride" : "Share A Ride"}</button></section>`;
+  for (const button of view.querySelectorAll("[data-cancel]")) {
+    const ride = rows.find((row) => row.id === Number(button.dataset.cancel));
+    button.onclick = () => cancelSeat(button, ride, tab);
+  }
   for (const button of view.querySelectorAll("[data-edit]")) {
     const ride = rows.find((row) => row.id === Number(button.dataset.edit));
     button.onclick = () => editRide(ride);
@@ -596,12 +600,26 @@ function openDay(value) {
   sessionStorage.travelDay = day;
   page("find");
 }
-async function cancelSeat(id, tab) {
-  if (
-    confirm("Cancel your booking and release your seat?") &&
-    (await api("cancel", { id }))
-  )
-    await loadRides(tab);
+function cancelSeat(button, { id, details: d, name }, tab) {
+  sheet.innerHTML = `<div class="grip"></div>
+  <h2 id="drawerTitle">Cancel Seat?</h2>
+  <p>${safe(name)} · ${display("day", d.day)} · ${display("time", d.time)}<br>${safe(d.start)} → ${safe(d.end)}</p>
+  <p>Your seat will be released and the driver will be notified.</p>
+  <button autofocus onclick="sheet.close()">Keep Seat</button>
+  <button class="primary" style="background:#b42318" id="confirmCancel">Cancel Seat</button>`;
+  $("confirmCancel").onclick = async () => {
+    const ticket = revision;
+    sheet.close();
+    button.disabled = true;
+    try {
+      if ((await api("cancel", { id })) && ticket === revision)
+        await loadRides(tab);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  sheet.showModal();
+  sheet.scrollTop = 0;
 }
 const linkedDay = new URLSearchParams(location.search).get("day");
 if (/^\d{4}-\d{2}-\d{2}$/.test(linkedDay)) {

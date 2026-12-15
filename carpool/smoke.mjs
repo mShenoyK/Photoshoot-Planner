@@ -205,8 +205,16 @@ try {
   assert.equal((await call(p.context(), "modify", patch)).status(), 409);
   for (const ctx of [waiting, riders[0]])
     assert.equal((await alerts(ctx))[0].title, "Ride Updated");
-  passenger.once("dialog", (d) => d.accept());
-  await passenger.getByText("Cancel Seat").click();
+  const drawer = passenger.getByRole("dialog", { name: "Cancel Seat?" });
+  await passenger.locator("[data-cancel]").click();
+  await drawer.getByText("Keep Seat").click();
+  await passenger.getByText("Seat Booked").waitFor();
+  assert.equal(
+    (await (await call(riders[0], "mine", {})).json())[0].id,
+    ride.id,
+  );
+  await passenger.locator("[data-cancel]").click();
+  await drawer.getByRole("button", { name: "Cancel Seat" }).click();
   await passenger.getByText("1 Seat Left").waitFor();
   assert.equal((await alerts(waiting))[0].title, "Seat Available");
   assert.equal((await alerts(p.context()))[0].title, "Seat Cancelled");
