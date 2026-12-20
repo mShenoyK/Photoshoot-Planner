@@ -1,12 +1,14 @@
 databases:
   - name: biscuddle-db
     plan: free
+    region: singapore
     ipAllowList: []
 services:
   - type: web
     name: biscuddle
     runtime: node
     plan: free
+    region: singapore
     buildCommand: npm ci
     startCommand: npm start
     envVars:
