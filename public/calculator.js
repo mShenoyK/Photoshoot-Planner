@@ -135,6 +135,143 @@ function ingredient(i) {
           "</details>",
       );
 }
+function ovenFields(r) {
+  const previous = d.ovenDefaults || {};
+  const fy = Baking.year();
+  const b = {
+    temp: 0,
+    from: 0,
+    to: 0,
+    runs: 1,
+    watts: 2850,
+    model: "HBF011BR1I/08",
+    preheat: 0,
+    duty: 40,
+    mode: 0,
+    category: 0,
+    ...previous,
+    ...r.bake,
+  };
+  if (!r.bake && r.inputs?.tariff > 0) b.category = -1;
+  if (!Baking.rate(b.category, fy)) b.category = -1;
+  const rate =
+    Baking.rate(b.category, fy) ?? r.inputs?.tariff ?? previous.tariff ?? 0;
+  const optional = (title, k, placeholder) =>
+    field(
+      title,
+      k,
+      b[k] || "",
+      "number",
+      'inputmode=decimal placeholder="' + placeholder + '"',
+    ).replace(" required ", " ");
+  const pick = (title, k, list) =>
+    Pickers.picker(
+      title,
+      k,
+      list.map((label, id) => [id, label]),
+      b[k],
+    );
+  return (
+    "<h3>Baking settings</h3><div class=pair>" +
+    optional("Temperature (°C)", "temp", "180") +
+    field("Oven loads", "runs", b.runs) +
+    optional("Bake time (min)", "from", "14") +
+    optional("Up to (min)", "to", "16") +
+    "</div><small>Enter minutes per load. Leave the upper time blank for a fixed duration.</small>" +
+    pick("Heating mode", "mode", Baking.modes) +
+    "<details class=ovenConfig><summary>Bosch oven & preheating</summary>" +
+    field(
+      "Bosch model (E-Nr)",
+      "model",
+      b.model,
+      "text",
+      'maxlength=60 placeholder="See the door frame"',
+    ).replace(" required ", " ") +
+    "<div class=pair>" +
+    optional("Rated power (W)", "watts", "From label") +
+    field("Preheat (min)", "preheat", b.preheat) +
+    field("Heater on at 180 °C (%)", "duty", b.duty, "number", "max=100") +
+    field(
+      "Metered kWh per batch",
+      "oven",
+      r.bake?.manual ?? r.inputs?.oven ?? 0,
+    ) +
+    "</div>" +
+    "<small><a href='https://media3.bosch-home.com/Documents/specsheet/en-IN/HBF011BR1I.pdf' target='_blank' rel='noopener'>Bosch HBF011BR1I</a> is rated at 2,850 W. If changing models, update the watts from the label. Enter the actual preheat time once for the batch. The 40% heater setting is an editable assumption. Adjust it for your mode. A positive meter reading replaces the estimate.</small></details>" +
+    Pickers.picker(
+      "MESCOM tariff",
+      "category",
+      [
+        ...Baking.classes.map((label, id) => [id, label]),
+        [-1, "Custom bill rate"],
+      ],
+      b.category,
+    ) +
+    field("Electricity (₹/kWh)", "tariff", rate) +
+    "<small id=tariffInfo></small><div class=note id=energyInfo aria-live=polite></div>"
+  );
+}
+function readBaking(f, values, inputs) {
+  const b = { model: values.model.trim(), manual: inputs.oven };
+  for (const key of [
+    "temp",
+    "from",
+    "to",
+    "mode",
+    "watts",
+    "preheat",
+    "runs",
+    "duty",
+    "category",
+  ])
+    b[key] = +values[key];
+  const rate = Baking.rate(b.category);
+  const fy = Baking.year();
+  const error = Baking.validate(b);
+  f.querySelector("#tariffInfo").innerHTML =
+    (rate
+      ? "FY " +
+        fy +
+        "–" +
+        String(fy + 1).slice(-2) +
+        " · Base energy charge only. Check the category on your bill."
+      : "Using your custom rate.") +
+    ' <a href="https://mescom.karnataka.gov.in/uploads/media_to_upload1753185199.pdf" target="_blank" rel="noopener">MESCOM schedule, pp. 20, 22, 28</a>. Excludes fixed charges, taxes, rebates and bill adjustments.';
+  const info = f.querySelector("#energyInfo");
+  if (error) {
+    info.textContent = error;
+    return { error };
+  }
+  const e = Baking.energy(b, b.manual);
+  inputs.oven = e.used;
+  const round = (n) => Number(n.toFixed(3));
+  const hint = e.estimated
+    ? "Estimated " +
+      round(e.estimated) +
+      " kWh" +
+      (e.low !== e.high
+        ? " (" + round(e.low) + "–" + round(e.high) + " kWh)"
+        : "")
+    : "Add baking settings and rated watts under Bosch oven to estimate consumption.";
+  info.innerHTML =
+    "<b>" +
+    (e.minutes ? e.minutes + " min average per load" : "Oven energy") +
+    "</b><small>" +
+    hint +
+    "</small><div class=row><span>" +
+    (b.manual ? "Metered" : "Oven") +
+    " · " +
+    round(e.used) +
+    " kWh</span><b>" +
+    money(e.used * inputs.tariff) +
+    "</b></div>" +
+    (!e.used || !inputs.tariff
+      ? "<small class=error>Oven electricity is excluded until you enter usage and a rate.</small>"
+      : "") +
+    "<details><summary>How this is calculated</summary><small>Rated kW × hours at full power for preheat, plus baking hours × rated kW × heater duty. Duty scales with the temperature difference from 25 °C, capped at 100%. Time ranges use the midpoint. Mode is recorded for reference. This is an estimate, not a meter reading.</small></details>";
+  return { b };
+}
+
 function formula(i) {
   const r = d.recipes[i] || {},
     v = { ...Pricing.defaults, other: r.extra ?? 0, ...r.inputs };
@@ -152,6 +289,7 @@ function formula(i) {
       field("Cookies per batch", "yield", r.yield ?? 12) +
       field("Baked weight each (g)", "weight", v.weight) +
       "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml. Weigh dry goods in grams.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
+      ovenFields(r) +
       group(
         "Effort & packaging",
         pair(
@@ -168,11 +306,9 @@ function formula(i) {
         pair(
           ["gas", "LPG used (g)"],
           ["gasRate", "LPG rate (₹/kg)"],
-          ["oven", "Oven (kWh)"],
           ["cold", "Fridge share (kWh)"],
-          ["tariff", "Electricity (₹/kWh)"],
         ) +
-          "<small>Include preheating. Multiply kW by hours or use a meter. Allocate only this batch’s share of refrigeration.</small>",
+          "<small>Allocate only this batch’s share of refrigeration. It uses the same rate as the oven.</small>",
       ) +
       group(
         "Initial setup cost",
@@ -196,6 +332,15 @@ function formula(i) {
   const f = modal.querySelector("form"),
     rows = f.querySelector("#lines"),
     calc = f.querySelector("#calc");
+  const category = f.elements.namedItem("category");
+  category.oninput = () => {
+    const rate = Baking.rate(+category.value);
+    if (rate != null) f.tariff.value = rate;
+  };
+  f.tariff.oninput = () => {
+    category.value = "-1";
+    category.nextElementSibling.firstChild.textContent = "Custom bill rate";
+  };
   let seq = 0;
   function add(name = "", amount = "", unit = "g") {
     const row = document.createElement("div");
@@ -241,6 +386,11 @@ function formula(i) {
     const values = Object.fromEntries(new FormData(f)),
       inputs = {};
     for (const key of Object.keys(v)) inputs[key] = +values[key];
+    const { b, error } = readBaking(f, values, inputs);
+    if (error) {
+      calc.textContent = error;
+      return;
+    }
     const qty = +values.yield,
       margin = +values.margin,
       price = +values.price;
@@ -291,7 +441,15 @@ function formula(i) {
       calc.textContent = invalid;
       return;
     }
-    const x = { name: values.name, yield: qty, lines, inputs, margin, price };
+    const x = {
+      name: values.name,
+      yield: qty,
+      lines,
+      inputs,
+      margin,
+      price,
+      bake: b,
+    };
     if (missing.length) {
       calc.textContent =
         "Save this recipe, then set pack prices in Inventory for " +
@@ -313,6 +471,9 @@ function formula(i) {
             "</b></div>",
         )
         .join("") +
+      (!inputs.oven || !inputs.tariff
+        ? "<small class=error>Oven electricity excluded. Check baking settings.</small>"
+        : "") +
       "<hr><div class=row>Batch " +
       money(batch) +
       " <b>" +

@@ -124,15 +124,25 @@ try {
   await click("+ Add ingredient");
   await p.getByLabel("Ingredient name").last().fill("Vanilla");
   await p.getByRole("button", { name: "Measure", exact: true }).last().click();
+  await p.screenshot({ path: "../measure.png" });
   await p.getByRole("option", { name: "tsp", exact: true }).click();
   await fill("p1", 2);
   await p.screenshot({ path: "../recipe.png" });
   for (const group of [
+    "Bosch oven & preheating",
     "Effort & packaging",
     "LPG & electricity",
     "Initial setup cost",
   ])
     await p.getByText(group, { exact: true }).click();
+  for (const [k, v] of Object.entries({
+    temp: 180,
+    from: 14,
+    to: 16,
+    preheat: 10,
+  }))
+    await fill(k, v);
+  assert.match(await p.locator("#energyInfo").innerText(), /0\.76 kWh/);
   for (const [k, v] of Object.entries({
     minutes: 30,
     hourly: 120,

@@ -971,3 +971,17 @@ md-menu-item svg {
 md-menu-item svg path {
   fill: none;
 }
+#energyInfo small {
+  margin: 6px 0;
+}
+#energyInfo details {
+  margin: 0;
+  border: 0;
+}
+#energyInfo summary {
+  font-size: 14px;
+  padding-bottom: 0;
+}
+#tariffInfo a {
+  color: #88462a;
+}

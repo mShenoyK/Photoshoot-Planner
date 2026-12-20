@@ -1,3 +1,5 @@
+import "./public/baking.js";
+import "./public/pricing.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -18,7 +20,7 @@ let child,
   version;
 async function start() {
   child = spawn(process.execPath, ["server.mjs"], { env, stdio: "inherit" });
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 300; i++) {
     try {
       if ((await fetch(url + "/healthz")).ok) return;
     } catch {}
@@ -61,6 +63,32 @@ try {
   await call("recipes", {
     x: { name: "Oat", yield: 10, extra: 3, margin: 33, parts: [20], price: 10 },
   });
+  const bake = {
+    model: "HBF011BR1I/08",
+    watts: 2850,
+    duty: 40,
+    preheat: 10,
+    from: 14,
+    to: 16,
+    mode: 0,
+    temp: 180,
+    runs: 1,
+    category: 0,
+    manual: 0,
+  };
+  const x = {
+    name: "Baked",
+    yield: 10,
+    lines: [{ name: "Flour", amount: 20, unit: "g" }],
+    inputs: { ...Pricing.defaults, other: 0, tariff: 99, oven: 55 },
+    margin: 40,
+    price: 20,
+    bake,
+  };
+  const baked = (await call("formula", { x })).recipes[1];
+  assert.equal(baked.inputs.oven, 0.76);
+  assert.equal(baked.inputs.tariff, Baking.rate(0));
+  await call("formula", { x: { ...x, bake: { ...bake, to: 13 } } }, 400);
   const date = "2026-12-20";
   await call("orders", {
     x: { name: "Sample", recipe: 0, qty: 2, price: 12, date },

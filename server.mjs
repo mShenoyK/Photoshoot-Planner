@@ -1,5 +1,6 @@
 import { buildSync } from "esbuild";
 import "./public/pricing.js";
+import "./public/baking.js";
 import express from "express";
 import pg from "pg";
 import { DatabaseSync } from "node:sqlite";
@@ -306,8 +307,58 @@ app.post("/api", async (req, res) => {
             Number.isInteger(x.yield) && x.margin <= 99,
             "Check batch size and margin.",
           );
+          let bake;
+          if (x.bake) {
+            const error = Baking.validate(x.bake);
+            check(!error, error);
+            const {
+              temp,
+              from,
+              to,
+              model,
+              watts,
+              duty,
+              preheat,
+              runs,
+              mode,
+              category,
+            } = x.bake;
+            bake = {
+              temp,
+              from,
+              to,
+              model,
+              watts,
+              duty,
+              preheat,
+              runs,
+              mode,
+              category,
+              manual: number(x.bake.manual),
+              fy: Baking.year(),
+            };
+            const official = Baking.rate(category);
+            if (category !== -1) {
+              check(
+                official != null,
+                "Select a custom rate from your latest bill.",
+              );
+              inputs.tariff = official;
+            }
+            inputs.oven = Baking.energy(bake, bake.manual).used;
+            d.ovenDefaults = {
+              model,
+              watts,
+              duty,
+              preheat,
+              mode,
+              category,
+              tariff: inputs.tariff,
+            };
+          }
           save(recipes, {
             name: name(),
+            bake,
             parts,
             measures,
             inputs,

@@ -320,6 +320,9 @@ function recipes() {
       .map((r, i) =>
         line(
           esc(r.name) +
+            (r.bake?.temp
+              ? `<small>${esc(Baking.summary(r.bake))}</small>`
+              : "") +
             `<small>${r.yield} per batch · ${Pricing.pending(r, d.items) ? "Missing pack prices" : money(cost(r)) + " each"}</small>`,
           (r.price ? money(r.price) : "Set price") +
             "<small>Sale price</small>",

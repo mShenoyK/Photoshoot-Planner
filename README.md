@@ -23,3 +23,9 @@ Run node persistence.test.mjs for restart and account tests. Run npm test with C
 Use Add to Home Screen in Safari or Install in supported browsers over HTTPS. The service worker only provides a retry page for failed navigation. It never stores account responses, PINs or bakery records. A connection is required to read or save data. On phones, drag the drawer header down, use Back, tap outside or press Close to dismiss. Unsaved edits require confirmation.
 
 Run node mobile.test.mjs to exercise the phone and desktop layouts, touch dismissal, draft protection and offline fallback.
+
+## Baking and electricity
+
+The preset uses the [Bosch HBF011BR1I specification](https://media3.bosch-home.com/Documents/specsheet/en-IN/HBF011BR1I.pdf) and its 2,850 W connection rating. Enter actual preheat minutes once per batch. Zero assumes an already hot oven. Baking minutes use the midpoint per load. The heater fraction defaults to an assumed 40% at 180 °C and scales with temperature above 25 °C up to 100%. Mode is a recipe note. For better accuracy enter metered kWh for the entire batch.
+
+The [MESCOM schedule](https://mescom.karnataka.gov.in/uploads/media_to_upload1753185199.pdf) supplies base energy charges for FY 2025–26 through 2027–28. The server applies the fiscal year in India when saving a recipe. Reopen and save to update a saved rate. Use a custom bill rate for other periods or adjustments. The oven and refrigerator share the rate. Check the tariff category on your bill.
