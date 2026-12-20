@@ -7,7 +7,7 @@ databases:
     ipAllowList: []
 services:
   - type: web
-    name: Photoshoot-Planner
+    name: biscuddle
     runtime: node
     branch: biscuddle
     plan: free

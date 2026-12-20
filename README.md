@@ -14,6 +14,6 @@ Local runs use bakery.sqlite. Keep it private and backed up. Set DATABASE_URL fo
 
 ## Deployment
 
-The biscuddle branch is an independent project with its own root and history. Keep Biscuddle changes on this branch. Never merge into main or carpool. In Render select the biscuddle branch explicitly when creating a Blueprint and enter both PIN variables privately. The current Render workspace already uses its free database allowance. Confirm capacity before applying this Blueprint and review expiry. Free PostgreSQL is for evaluation and can expire. Choose durable storage and backups before recording live orders. The Blueprint starts with empty records and does not transfer local data.
+The biscuddle branch is an independent project with its own root and history. Keep Biscuddle changes on this branch. Never merge into main or carpool. Render uses the Biscuddle Blueprint in Singapore. Manage the existing Blueprint instead of creating another database. It specifies a paid 1 GB Basic PostgreSQL database and free web service. The database accepts internal connections only. Check /healthz for database readiness. Local changes and preview data are separate from production.
 
 Run npm test with Chromium installed (set CHROME to the browser executable if needed). Tests use an isolated in-memory database.
