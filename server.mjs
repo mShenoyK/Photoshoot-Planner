@@ -26,7 +26,11 @@ if (!(await get())) {
     let pin = env[u.toUpperCase() + "_PIN"],
       salt = randomBytes(16).toString("hex");
     if (!/^\d{6}$/.test(pin)) throw Error("Set both six-digit PIN variables");
-    accounts[u] = { salt, hash: scryptSync(pin, salt, 32).toString("hex") };
+    accounts[u] = {
+      needsSetup: true,
+      salt,
+      hash: scryptSync(pin, salt, 32).toString("hex"),
+    };
   }
   await sql(
     "INSERT INTO bakery VALUES(1,$1,0)",
@@ -97,16 +101,42 @@ app.post("/api", async (req, res) => {
       );
       tries[user] = [];
       token = randomBytes(32).toString("hex");
-      tokens.set(token, (session = { user, until: Date.now() + 43200000 }));
+      // Legacy accounts have no setup flag. Recognize their original temporary PIN.
+      const setup = a.needsSetup ?? pin === env[user.toUpperCase() + "_PIN"];
+      tokens.set(
+        token,
+        (session = {
+          user,
+          hash: a.hash,
+          setup,
+          until: Date.now() + (setup ? 600000 : 43200000),
+        }),
+      );
       res.cookie("sid", token, {
         sameSite: "strict",
         httpOnly: true,
         secure: !!env.RENDER || req.headers["x-forwarded-proto"] === "https",
       });
     }
-    if (!session || session.until < Date.now())
+    if (
+      !session ||
+      session.until < Date.now() ||
+      session.hash !== accounts[session.user].hash
+    )
       return res.status(401).json({ error: "Sign in again" });
     let who = session.user;
+    if (session.setup && action !== "setup") {
+      if (action === "read" || action === "login")
+        return res.json({ setup: true, who, version: row.version });
+      return res.status(403).json({ error: "Set your PIN first." });
+    }
+    if (action === "setup")
+      check(
+        session.setup && user === who && pin === req.body.confirmPin,
+        "Your PINs must match.",
+      );
+    d.conversations ??= {};
+
     if (!["login", "read"].includes(action)) {
       const stale = "Records changed. Reload before saving.";
       check(version === row.version, stale);
@@ -136,6 +166,21 @@ app.post("/api", async (req, res) => {
         arr[i ?? arr.length] = obj;
       };
       switch (action) {
+        case "chat": {
+          check(
+            typeof x.question === "string" &&
+              x.question.trim() &&
+              x.question.length <= 2000 &&
+              typeof x.answer === "string" &&
+              x.answer.length <= 65000 &&
+              typeof x.topic === "string" &&
+              x.topic.length < 50,
+          );
+          const log = (d.conversations[who] ??= []);
+          log.push([x.question, x.answer, x.topic, new Date()]);
+          break;
+        }
+        case "setup":
         case "pin": {
           check(
             users.includes(user) &&
@@ -144,6 +189,13 @@ app.post("/api", async (req, res) => {
               /^\d{6}$/.test(pin),
           );
           let a = accounts[user];
+          check(
+            scryptSync(pin, a.salt, 32).toString("hex") !== a.hash &&
+              pin !== env[user.toUpperCase() + "_PIN"],
+            "Choose a different six-digit PIN.",
+          );
+          a.salt = randomBytes(16).toString("hex");
+          a.needsSetup = who !== user;
           a.hash = scryptSync(pin, a.salt, 32).toString("hex");
           for (let [k, v] of tokens)
             if (v.user === user && k !== token) tokens.delete(k);
@@ -171,10 +223,12 @@ app.post("/api", async (req, res) => {
               Number.isInteger(x.yield),
             "Include ingredients and a whole batch yield",
           );
+          check((x.margin ?? 40) <= 99);
           save(recipes, {
             name: name(),
             yield: number(x.yield, 1),
             extra: number(x.extra),
+            margin: number(x.margin ?? 40),
             parts: x.parts.map((n) => number(n)),
             price: number(x.price),
           });
@@ -193,6 +247,7 @@ app.post("/api", async (req, res) => {
             name: name(),
             cookie: r.name,
             recipe: x.recipe,
+            price: number(x.price),
             qty,
             parts,
             cost: +cost.toFixed(2),
@@ -236,13 +291,14 @@ app.post("/api", async (req, res) => {
         default:
           check(false);
       }
-      d.history.push({
-        at: new Date(),
-        who,
-        action,
-        i: i ?? d[action]?.length - 1,
-        record: d[action]?.[i ?? d[action].length - 1],
-      });
+      if (action !== "chat")
+        d.history.push({
+          at: new Date(),
+          who,
+          action,
+          i: i ?? d[action]?.length - 1,
+          record: d[action]?.[i ?? d[action].length - 1],
+        });
       check(
         (
           await sql(
@@ -254,7 +310,14 @@ app.post("/api", async (req, res) => {
         stale,
       );
       row.version++;
+      if (["setup", "pin"].includes(action) && user === who) {
+        session.hash = accounts[who].hash;
+        session.setup = false;
+        session.until = Date.now() + 43200000;
+      }
     }
+    d.chat = d.conversations[who] ?? [];
+    delete d.conversations;
     delete d.accounts;
     res.json({ ...d, version: row.version, who });
   } catch (e) {

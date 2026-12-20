@@ -1,6 +1,6 @@
 # Biscuddle
 
-Use Node 24 and npm ci. Set PRATHIKSHA_PIN and MOHITH_PIN to distinct six-digit strings in the process environment before the first npm start. Open http://localhost:3000. Both accounts work with bakery records. Each account can change its PIN through the profile menu. Mohith can reset either PIN. Initial PIN variables only seed an empty database.
+Use Node 24 and npm ci. Set PRATHIKSHA_PIN and MOHITH_PIN to distinct six-digit strings in the process environment before the first npm start. Open http://localhost:3000. Both accounts work with bakery records. Each account can change its PIN through the profile menu. Mohith can reset either PIN. First sign-in uses the assigned temporary PIN, then requires a new six-digit PIN before any records are accessible. Admin resets for Prathiksha also require a new PIN. Store the bootstrap variables privately. Existing personal PINs remain valid. Each account has a separate saved chat history.
 
 Local runs use bakery.sqlite. Keep it private and backed up. Set DATABASE_URL for PostgreSQL. The app stores one versioned JSON record for a small bakery. Reload on a concurrent change. Use one service instance because sessions and attempt limits are in memory. Five failed sign-ins trigger a 15-minute cooldown. For internet use, restrict access to trusted users at the network layer and configure backups.
 
@@ -16,4 +16,4 @@ Local runs use bakery.sqlite. Keep it private and backed up. Set DATABASE_URL fo
 
 The biscuddle branch is an independent project with its own root and history. Keep Biscuddle changes on this branch. Never merge into main or carpool. Render uses the Biscuddle Blueprint in Singapore. Manage the existing Blueprint instead of creating another database. It specifies a paid 1 GB Basic PostgreSQL database and free web service. The database accepts internal connections only. Check /healthz for database readiness. Local changes and preview data are separate from production.
 
-Run npm test with Chromium installed (set CHROME to the browser executable if needed). Tests use an isolated in-memory database.
+Run node persistence.test.mjs for restart and account tests. Run npm test with Chromium installed (set CHROME to the browser executable if needed). Tests use an isolated in-memory database.

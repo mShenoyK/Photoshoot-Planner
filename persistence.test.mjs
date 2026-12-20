@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+const url = "http://127.0.0.1:3249",
+  env = {
+    ...process.env,
+    PORT: "3249",
+    DB_FILE: mkdtempSync("./bakery-test-") + "/db",
+    RENDER: "",
+    DATABASE_URL: "",
+    MOHITH_PIN: "123456",
+    PRATHIKSHA_PIN: "111111",
+  };
+let child,
+  cookie = "",
+  version;
+async function start() {
+  child = spawn(process.execPath, ["server.mjs"], { env, stdio: "inherit" });
+  for (let i = 0; i < 80; i++) {
+    try {
+      if ((await fetch(url + "/healthz")).ok) return;
+    } catch {}
+    await wait(100);
+  }
+  throw Error("Startup failed");
+}
+async function stop() {
+  const done = once(child, "exit");
+  child.kill();
+  await done;
+}
+async function call(action, params = {}, expected = 200) {
+  const res = await fetch(url + "/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", cookie },
+    body: JSON.stringify({ action, version, ...params }),
+  });
+  assert.equal(res.status, expected, action);
+  cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+  const data = await res.json();
+  version = data.version ?? version;
+  assert(!data.accounts && !data.conversations);
+  return data;
+}
+const user = "Prathiksha",
+  pin = "000234",
+  initial = { user, pin: "111111" };
+try {
+  await start();
+  const first = await call("login", initial);
+  assert(first.setup && !first.orders);
+  await call("items", {}, 403);
+  await call("setup", { user, pin, confirmPin: "999999" }, 400);
+  await call("setup", { ...initial, confirmPin: initial.pin }, 400);
+  await call("setup", { user, pin, confirmPin: pin });
+  await call("items", {
+    x: { name: "Flour", unit: "g", pack: 50, qty: 60, price: 20, low: 3 },
+  });
+  await call("recipes", {
+    x: { name: "Oat", yield: 10, extra: 3, margin: 33, parts: [20], price: 10 },
+  });
+  const date = "2026-12-20";
+  await call("orders", {
+    x: { name: "Sample", recipe: 0, qty: 2, price: 12, date },
+  });
+  await call("expenses", { x: { name: "Delivery", amount: 10, date } });
+  await call("tasks", { x: { name: "Clean", date } });
+  const saved = await call("chat", {
+    x: { question: "Profit?", answer: "test", topic: "profit" },
+  });
+  assert.equal(saved.recipes[0].margin, 33);
+  await stop();
+  await start();
+  await call("read", {}, 401);
+  await call("login", initial, 400);
+  assert.deepEqual(await call("login", { user, pin }), saved);
+  await call("logout");
+  const admin = { user: "Mohith", pin: "123456" };
+  assert((await call("login", admin)).setup);
+  const other = await call("setup", {
+    user: "Mohith",
+    pin: "654321",
+    confirmPin: "654321",
+  });
+  assert.deepEqual(other.chat, []);
+  assert.deepEqual(other.orders, saved.orders);
+  await call("pin", { user, pin: "345678" });
+  await call("logout");
+  assert((await call("login", { user, pin: "345678" })).setup);
+  console.log("Restart and account tests passed");
+} finally {
+  if (child?.exitCode === null && !child.signalCode) await stop();
+}

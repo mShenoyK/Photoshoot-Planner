@@ -35,6 +35,10 @@ try {
   await p.screenshot({ path: "../login.png" });
   await fill("pin", "001122");
   await click("Unlock studio");
+  await p.locator("[name=confirmPin]").waitFor();
+  await fill("pin", "012345");
+  await fill("confirmPin", "012345");
+  await click("Save PIN and sign in");
   await p.waitForSelector(".hero");
   await p.screenshot({ path: "../home.png" });
   await click("Stock");
@@ -103,8 +107,12 @@ try {
   await p.locator(".login button").nth(1).click();
   await fill("pin", "112233");
   await click("Unlock studio");
+  await p.locator("[name=confirmPin]").waitFor();
+  await fill("pin", "012345");
+  await fill("confirmPin", "012345");
+  await click("Save PIN and sign in");
   await click("Mohith");
-  await p.getByText("New PIN for Prathiksha").waitFor();
+  await p.getByText("Temporary PIN for Prathiksha").waitFor();
   console.log("Passed");
 } finally {
   await browser?.close();

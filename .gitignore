@@ -7,3 +7,5 @@ node_modules/
 *PINs.txt
 *.db
 *.pem
+
+bakery-test-*/

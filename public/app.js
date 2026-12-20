@@ -60,16 +60,39 @@ async function api(action, data = {}) {
     if (j.error) throw Error(j.error);
     d = j;
     modal.close();
+    if (d.setup) {
+      setupPIN();
+      return false;
+    }
+    chat = d.chat || [];
+    topic = chat.at(-1)?.[2] || "";
     render();
+    return true;
   } catch (e) {
     let el = document.querySelector("dialog[open] .error,.login .error");
     if (el) el.textContent = e.message;
     else alert(e.message);
   }
 }
+function setupPIN() {
+  const attrs =
+    'inputmode=numeric pattern="[0-9]{6}" maxlength=6 autocomplete=new-password';
+  main.innerHTML = `<div class=login><form><div class=logo>Biscuddle</div><img src="cookies.svg" alt=""><h2>Set your PIN, ${d.who}</h2><p>Choose six digits different from your temporary PIN.</p>${field("New PIN", "pin", "", "password", attrs)}${field("Confirm PIN", "confirmPin", "", "password", attrs)}<p class=error role=alert></p><button class=primary>Save PIN and sign in</button>${btn("Switch account", "api('logout')")}</form></div>`;
+  const form = main.querySelector("form");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const pin = form.pin.value,
+      confirmPin = form.confirmPin.value;
+    if (pin !== confirmPin) {
+      form.querySelector(".error").textContent = "Your PINs must match.";
+      return;
+    }
+    api("setup", { user: d.who, pin, confirmPin });
+  };
+}
 function login(i = 0) {
   choice = i;
-  main.innerHTML = `<div class=login><form onsubmit="event.preventDefault();api('login',{user:users[choice],pin:this.pin.value})"><div class=logo>Biscuddle</div><div class=tag>Bakery studio</div><img src="cookies.svg" alt=""><h2>Welcome back</h2><div class=row>${users.map((u, j) => btn(`<span class=avatar>${u[0]}</span>${u}<small>${j ? "Admin" : "User"}</small>`, `login(${j})`, i === j ? "chosen" : "")).join("")}</div><input aria-label="Six digit PIN" type=password maxlength=6 pattern="[0-9]{6}" inputmode=numeric required name=pin placeholder="Enter 6-digit PIN"><div class=error role=alert></div><button class=primary>Unlock studio ${icon("arrow-right")}</button></form></div>`;
+  main.innerHTML = `<div class=login><form onsubmit="event.preventDefault();api('login',{user:users[choice],pin:this.pin.value})"><div class=logo>Biscuddle</div><div class=tag>Bakery studio</div><img src="cookies.svg" alt=""><h2>Welcome back</h2><div class=row>${users.map((u, j) => btn(`<span class=avatar>${u[0]}</span>${u}<small>${j ? "Admin" : "User"}</small>`, `login(${j})`, i === j ? "chosen" : "")).join("")}</div><p>First sign-in? Enter your temporary PIN to choose your own.</p><input autocomplete=current-password aria-label="Six digit PIN" type=password maxlength=6 pattern="[0-9]{6}" inputmode=numeric required name=pin placeholder="Enter 6-digit PIN"><div class=error role=alert></div><button class=primary>Unlock studio ${icon("arrow-right")}</button></form></div>`;
   icons();
 }
 function show(title, body) {
@@ -83,7 +106,7 @@ function profile() {
     users
       .map((u) =>
         d.who === u || d.who === "Mohith"
-          ? `<form onsubmit="event.preventDefault();api('pin',{user:'${u}',pin:this.pin.value})">${field("New PIN for " + u, "pin", "", "password", 'maxlength=6 inputmode=numeric pattern="[0-9]{6}"')}<button>Change PIN</button></form>`
+          ? `<form onsubmit="event.preventDefault();api('pin',{user:'${u}',pin:this.pin.value})">${field((d.who === u ? "New PIN for " : "Temporary PIN for ") + u, "pin", "", "password", 'maxlength=6 inputmode=numeric pattern="[0-9]{6}"')}<button>Change PIN</button></form>`
           : "",
       )
       .join("") +
@@ -115,7 +138,7 @@ const openOrders = () =>
     d.orders.filter((o) => !["Cancelled", "Delivered"].includes(o.status)),
   low = () => d.items.filter((t) => t.qty <= t.low),
   askBox = () =>
-    `<form class=row onsubmit="event.preventDefault();ask(this.q.value)"><input name=q aria-label="Ask Biscuddle" required placeholder="Ask about your bakery…"><button class=active aria-label="Send">${icon("arrow-up")}</button></form>`;
+    `<form class=row onsubmit="event.preventDefault();ask(this.q.value)"><input name=q maxlength=2000 aria-label="Ask Biscuddle" required placeholder="Ask about your bakery…"><button class=active aria-label="Send">${icon("arrow-up")}</button></form>`;
 function home() {
   let due = openOrders().filter((o) => o.date <= today());
   return `<section class=hero><div class=row><div><div class=tag>${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</div><h1>Hello, ${d.who}!</h1><p>${due.length ? due.length + " orders due by today." : "No orders due today."}</p></div><img src=cookies.svg alt=""></div>${askBox()}</section><div class=grid>${[
@@ -275,7 +298,13 @@ function edit(k, i) {
             "extra",
             r.extra ?? 0,
           ) +
-          field("Target margin (%)", "margin", 40, "number", "max=99") +
+          field(
+            "Target margin (%)",
+            "margin",
+            r.margin ?? 40,
+            "number",
+            "max=99",
+          ) +
           "<div id=calc></div>" +
           field("Selling price per cookie (₹)", "price", r.price)
         : k === "orders"
@@ -464,9 +493,10 @@ function assistant() {
 }
 async function ask(q) {
   if (!q.trim()) return;
-  await api("read");
-  if (!d) return;
-  chat.push([q, answer(q.toLowerCase())]);
+  if (!(await api("read"))) return;
+  const reply = answer(q.toLowerCase());
+  if (!(await api("chat", { x: { question: q, answer: reply, topic } })))
+    return;
   go(6);
   window.scrollTo(0, document.body.scrollHeight);
 }
