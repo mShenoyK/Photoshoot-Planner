@@ -90,10 +90,65 @@ function setupPIN() {
     api("setup", { user: d.who, pin, confirmPin });
   };
 }
-function login(i = 0) {
+function login(i = 0, mode = "welcome", invite = "") {
   choice = i;
-  main.innerHTML = `<div class=login><form onsubmit="event.preventDefault();api('login',{user:users[choice],pin:this.pin.value})"><div class=logo>Biscuddle</div><div class=tag>Bakery studio</div><img src="cookies.svg" alt=""><h2>Welcome back</h2><div class=row>${users.map((u, j) => btn(`<span class=avatar>${u[0]}</span>${u}<small>${j ? "Admin" : "User"}</small>`, `login(${j})`, i === j ? "chosen" : "")).join("")}</div><p>First sign-in? Enter your temporary PIN to choose your own.</p><input autocomplete=current-password aria-label="Six digit PIN" type=password maxlength=6 pattern="[0-9]{6}" inputmode=numeric required name=pin placeholder="Enter 6-digit PIN"><div class=error role=alert></div><button class=primary>Unlock studio ${icon("arrow-right")}</button></form></div>`;
+  const welcome = mode === "welcome",
+    create = mode === "create",
+    signin = mode === "signin",
+    linked = Boolean(invite);
+  const title = welcome
+    ? "Welcome to your Studio"
+    : create
+      ? "Create account"
+      : signin
+        ? "Welcome back"
+        : "Set your PIN";
+  const cards = users
+    .map((u, j) =>
+      btn(
+        `<span class=avatar>${u[0]}</span>${u}<small>${j ? "Admin" : "User"}</small>`,
+        `login(${j},'${mode}')`,
+        i === j ? "chosen" : "",
+      ),
+    )
+    .join("");
+  const input = (label, key, hint, ac) =>
+    `<label>${label}<input type=password inputmode=numeric name="${key}" autocomplete="${ac}" placeholder="${hint}" maxlength=6 required pattern="[0-9]{6}"></label>`;
+  const panel = welcome
+    ? `<p>One place for your recipes, orders and daily baking plans.</p>${btn("Create account " + icon("arrow-right"), "login(0,'create')", "primary")}${btn("Sign in", "login(0,'signin')", "secondary")}`
+    : `${create || signin ? `<div class=row>${cards}</div>` : `<p>Creating an account for <b>${users[i]}</b> · ${i ? "Admin" : "User"}</p>`}
+ ${create ? `<p>Choose your profile and enter the temporary code from your invitation.</p>${input("Invitation code", "inviteCode", "6-digit code", "one-time-code")}` : signin ? input("Your PIN", "pin", "6-digit PIN", "current-password") : input("New PIN", "pin", "Choose 6 digits", "new-password") + input("Confirm PIN", "confirmPin", "Repeat your PIN", "new-password")}
+ <p class=error role=alert></p><button class=primary>${create ? "Continue" : signin ? "Sign in" : "Create account and enter Studio"} ${icon("arrow-right")}</button>
+ ${btn(create ? "Already registered? Sign in" : signin ? "Create account" : "Back", create ? `login(${i},'signin')` : signin ? `login(${i},'create')` : "login()", "secondary")}`;
+  main.innerHTML = `<div class="login entry"><form><div class=logo>Biscuddle</div><div class=tag>Bakery studio</div><img src="cookies.svg" alt=""><h2>${title}</h2>${panel}</form></div>`;
   icons();
+  const form = main.querySelector("form");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (welcome) return;
+    if (create) return login(i, "set", form.inviteCode.value);
+    const pin = form.pin.value;
+    const error = form.querySelector(".error");
+    if (linked && pin !== form.confirmPin.value) {
+      error.textContent = "Your PINs must match.";
+      return;
+    }
+    if (linked && pin === invite) {
+      error.textContent = "Choose a PIN different from your invitation code.";
+      return;
+    }
+    const submit = form.querySelector(".primary");
+    submit.disabled = true;
+    error.textContent = "";
+    page = 0;
+    await api(
+      signin ? "login" : "register",
+      signin
+        ? { user: users[i], pin }
+        : { user: users[i], invite, pin, confirmPin: form.confirmPin.value },
+    );
+    submit.disabled = false;
+  };
 }
 function show(title, body) {
   modal.innerHTML = `<div class=row><h2>${title}</h2>${btn(icon("x"), "modal.close()")}</div>${body}<p role=alert class=error></p>`;
@@ -780,4 +835,14 @@ function answer(q) {
   }
   return unknown;
 }
-api("read");
+
+function startStudio() {
+  const param = new URLSearchParams(location.hash.slice(1));
+  const index = users.indexOf(param.get("account"));
+  const code = param.get("invite");
+  if (code !== null)
+    history.replaceState(null, "", location.pathname + location.search);
+  if (index >= 0 && /^[0-9]{6}$/.test(code)) login(index, "set", code);
+  else api("read");
+}
+startStudio();

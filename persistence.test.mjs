@@ -77,13 +77,21 @@ try {
   await call("login", initial, 400);
   assert.deepEqual(await call("login", { user, pin }), saved);
   await call("logout");
-  const admin = { user: "Mohith", pin: "123456" };
-  assert((await call("login", admin)).setup);
-  const other = await call("setup", {
+  const invite = {
     user: "Mohith",
-    pin: "654321",
-    confirmPin: "654321",
-  });
+    invite: "123456",
+    pin: "065432",
+    confirmPin: "065432",
+  };
+  await call("register", { ...invite, invite: "567890" }, 400);
+  await call("register", { ...invite, confirmPin: "000000" }, 400);
+  const other = await call("register", invite);
+  assert.equal(other.who, "Mohith");
+  await stop();
+  await start();
+  await call("register", invite, 400);
+  await call("register", { ...invite, invite: invite.pin }, 400);
+  await call("login", { user: invite.user, pin: invite.pin });
   assert.deepEqual(other.chat, []);
   assert.deepEqual(other.orders, saved.orders);
   await call("pin", { user, pin: "345678" });

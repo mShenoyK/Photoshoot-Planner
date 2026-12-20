@@ -370,3 +370,44 @@ button:disabled {
     font-size: 25px;
   }
 }
+.entry .secondary {
+  width: 100%;
+  margin-top: 10px;
+  background: transparent;
+  border-color: transparent;
+}
+.entry .primary[type="button"] {
+  flex-direction: row;
+  padding: 15px;
+}
+.entry label {
+  display: block;
+  margin-top: 15px;
+  text-align: left;
+}
+.entry input {
+  margin: 5px 0 12px;
+}
+.entry .error:empty {
+  display: none;
+}
+.entry .primary {
+  margin-top: 8px;
+}
+.entry form:has(input) img {
+  width: 145px;
+}
+.entry form:has(input) h2 {
+  margin-top: 4px;
+}
+@media (max-height: 700px) {
+  .entry form:has(input) img {
+    display: none;
+  }
+  .entry form {
+    padding: 18px;
+  }
+  .entry {
+    padding: 10px;
+  }
+}

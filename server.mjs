@@ -82,7 +82,9 @@ app.post("/api", async (req, res) => {
       tokens.delete(token);
       return res.json({});
     }
-    if (action === "login") {
+    const registering = action === "register";
+    if (action === "login" || registering) {
+      const credential = registering ? req.body.invite : pin;
       check(users.includes(user));
       let a = accounts[user],
         attempts = (tries[user] = (tries[user] || []).filter(
@@ -91,18 +93,54 @@ app.post("/api", async (req, res) => {
       check(attempts.length < 5, "Too many attempts. Try again in 15 minutes.");
       attempts.push(Date.now());
       check(
-        typeof pin === "string" &&
-          /^\d{6}$/.test(pin) &&
+        typeof credential === "string" &&
+          /^\d{6}$/.test(credential) &&
           timingSafeEqual(
-            scryptSync(pin, a.salt, 32),
+            scryptSync(credential, a.salt, 32),
             Buffer.from(a.hash, "hex"),
           ),
-        "Incorrect PIN",
+        registering
+          ? "This invitation is invalid or already used. If you have a PIN, choose Sign in."
+          : "Incorrect PIN",
       );
-      tries[user] = [];
-      token = randomBytes(32).toString("hex");
+
       // Legacy accounts have no setup flag. Recognize their original temporary PIN.
-      const setup = a.needsSetup ?? pin === env[user.toUpperCase() + "_PIN"];
+      let setup =
+        a.needsSetup ?? credential === env[user.toUpperCase() + "_PIN"];
+      if (registering) {
+        check(setup, "This account is active. Choose Sign in.");
+        tries[user] = [];
+        check(
+          typeof pin === "string" && /^\d{6}$/.test(pin),
+          "Enter a six-digit PIN.",
+        );
+        check(pin === req.body.confirmPin, "Your PINs must match.");
+        check(
+          pin !== credential && pin !== env[user.toUpperCase() + "_PIN"],
+          "Choose a PIN different from your invitation code.",
+        );
+        const salt = randomBytes(16).toString("hex");
+        Object.assign(a, {
+          salt,
+          hash: scryptSync(pin, salt, 32).toString("hex"),
+          needsSetup: false,
+        });
+        d.history.push({ at: new Date(), who: user, action: "setup" });
+        const saved = await sql(
+          "UPDATE bakery SET data=$1,version=version+1 WHERE id=1 AND version=$2 RETURNING version",
+          JSON.stringify(d),
+          row.version,
+        );
+        check(
+          saved.length,
+          "Records changed. Try again or sign in if you already created your account.",
+        );
+        row.version++;
+        setup = false;
+      }
+      tries[user] = [];
+      tokens.delete(token);
+      token = randomBytes(32).toString("hex");
       tokens.set(
         token,
         (session = {
@@ -137,7 +175,7 @@ app.post("/api", async (req, res) => {
       );
     d.conversations ??= {};
 
-    if (!["login", "read"].includes(action)) {
+    if (!["login", "register", "read"].includes(action)) {
       const stale = "Records changed. Reload before saving.";
       check(version === row.version, stale);
       check(i === undefined || (Number.isInteger(i) && i >= 0));
