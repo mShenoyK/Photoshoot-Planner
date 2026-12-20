@@ -93,6 +93,38 @@ try {
   await call("orders", {
     x: { name: "Sample", recipe: 0, qty: 2, price: 12, date },
   });
+  const soda = {
+    ...x,
+    name: "Soda cookies",
+    lines: [{ name: "Baking Soda", amount: 1, unit: "tsp" }],
+  };
+  await call("formula", { x: soda });
+  const p = {
+    name: "Baking Soda",
+    unit: "ml",
+    pack: 100,
+    qty: 100,
+    price: 40,
+    low: 5,
+  };
+  await call("items", { i: 1, x: p });
+  await call("orders", {
+    x: { name: "Booked soda", recipe: 2, qty: 10, price: 20, date },
+  });
+  const corrected = { ...p, unit: "g" };
+  await call("items", { i: 1, x: corrected }, 400);
+  const changed = await call("items", {
+    i: 1,
+    x: { ...corrected, equivalent: 4 },
+  });
+  assert.equal(changed.recipes[2].parts[1], 4);
+  assert.equal(changed.recipes[2].measures[1], "g");
+  assert.equal(changed.orders[1].parts[1], 4);
+  const bakedOrder = await call("advance", { i: 1, x: {} });
+  assert.equal(bakedOrder.items[1].qty, 96);
+  const again = await call("items", { i: 1, x: { ...p, equivalent: 1.25 } });
+  assert.equal(again.orders[1].units[1], "g");
+  assert.equal(again.orders[1].parts[1], 4);
   await call("expenses", { x: { name: "Delivery", amount: 10, date } });
   await call("tasks", { x: { name: "Clean", date } });
   const saved = await call("chat", {

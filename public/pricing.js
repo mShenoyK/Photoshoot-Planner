@@ -59,11 +59,16 @@ globalThis.Pricing = (() => {
     "Bag",
     "Unit",
   ];
-  function suggest(name, base) {
+  function suggest(name, base, preferMatch = false) {
     const text = name.trim().toLowerCase();
     let unit = "g",
       container = "Packet";
     const rules = [
+      [
+        /\b(baking[ -]*soda|bicarb(?:onate)?(?: of soda)?|sodium hydrogen carbonate|baking powder)\b/,
+        "g",
+        "Packet",
+      ],
       [
         /\b(powder|flour|chips|solids|meal|sugar|salt|seeds|flakes|granules|maida|atta|zest)\b/,
         "g",
@@ -92,6 +97,7 @@ globalThis.Pricing = (() => {
       if (pattern.test(text)) {
         unit = measure;
         container = kind;
+        if (preferMatch) return { unit, container };
         break;
       }
     }

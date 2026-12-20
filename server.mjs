@@ -376,10 +376,29 @@ app.post("/api", async (req, res) => {
               Pricing.units[packUnit][0] === x.unit,
           );
 
-          check(
-            ["g", "ml", "pcs"].includes(x.unit) &&
-              (!items[i] || items[i].unit === x.unit),
-          );
+          check(["g", "ml", "pcs"].includes(x.unit));
+          const oldUnit = items[i]?.unit;
+          if (oldUnit && oldUnit !== x.unit) {
+            const convert = (n) =>
+              number(
+                (n * number(x.equivalent, 1e-9)) / (oldUnit === "ml" ? 5 : 1),
+                1e-9,
+              );
+            for (const recipe of recipes) {
+              if (!recipe.parts[i]) continue;
+              recipe.parts[i] = convert(recipe.parts[i]);
+              recipe.measures ??= {};
+              recipe.measures[i] = x.unit;
+            }
+            for (const order of orders) {
+              if (!order.parts[i]) continue;
+              order.units ??= {};
+              if (order.status === "Booked") {
+                order.parts[i] = convert(order.parts[i]);
+                order.units[i] = x.unit;
+              } else order.units[i] ??= oldUnit;
+            }
+          }
           const container =
             x.container ??
             items[i]?.container ??

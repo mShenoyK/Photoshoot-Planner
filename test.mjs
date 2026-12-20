@@ -92,6 +92,7 @@ try {
   for (const [name, container, unit] of [
     ["Eggs", "Unit", "pcs"],
     ["Milk", "Carton", "L"],
+    ["Baking Soda", "Packet", "g"],
     ["Vanilla extract", "Bottle", "ml"],
   ]) {
     await fill("name", name);
@@ -110,6 +111,15 @@ try {
   assert.equal(await p.locator("[name=count]").inputValue(), "2.5");
   await save();
   await p.getByText(/2[.]5 bottles/).waitFor();
+  await p.getByRole("button", { name: /Almond extract/ }).click();
+  await click("Unit");
+  await p.getByRole("option", { name: "g", exact: true }).click();
+  await fill("pack", 40);
+  await save();
+  await p.getByRole("button", { name: /Almond extract/ }).click();
+  assert.equal(await p.locator("[name=unit]").inputValue(), "g");
+  assert.equal(await p.locator("[name=qty]").inputValue(), "100");
+  await save();
   await click("P&L");
   await p.getByText("₹108 net").waitFor();
   await click("Expense");

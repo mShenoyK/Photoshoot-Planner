@@ -281,7 +281,7 @@ function detail(i) {
     }[o.status];
   show(
     esc(o.name),
-    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
+    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${o.units?.[j] ?? d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
   );
 }
 function orders() {

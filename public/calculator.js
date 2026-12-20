@@ -83,7 +83,7 @@ function stock() {
 }
 function ingredient(i) {
   const r = d.items[i] || {},
-    hint = Pricing.suggest(r.name || "", r.unit),
+    hint = Pricing.suggest(r.name || "", r.unit, true),
     unit = r.pending ? hint.unit : r.packUnit || hint.unit,
     scale = factor(unit),
     kinds = Pricing.containers.map((k) => [k, k]);
@@ -112,12 +112,12 @@ function ingredient(i) {
             : ""
           : clean(r.pack / scale),
       ) +
-      Pickers.picker("Unit", "unit", unitOptions(unit, r.unit, true), unit) +
+      Pickers.picker("Unit", "unit", unitOptions(unit, null, true), unit) +
       field("Price per pack (₹)", "price", r.pending ? "" : r.price) +
       field("Stock on hand", "qty", clean((r.qty || 0) / scale)) +
       "</div><small id=stockHelp></small>" +
       field("Low stock threshold", "low", clean((r.low || 0) / scale)) +
-      "<div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
+      "<div id=correction></div><div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
   );
   const f = modal.querySelector("form"),
     count = f.elements.namedItem("count");
@@ -155,13 +155,81 @@ function ingredient(i) {
           : "")
       : "Enter the size of one " + kind + ".";
   }
+  function correction() {
+    const target = baseUnit(f.unit.value),
+      box = f.querySelector("#correction");
+    box.innerHTML = "";
+    if (!r.unit || target === r.unit) {
+      if (r.unit && baseUnit(hint.unit) !== target)
+        box.textContent =
+          "Suggested unit for this ingredient is " +
+          hint.unit +
+          ". You can change Unit above.";
+      return;
+    }
+    const linked = d.recipes.filter((t) => t.parts[i]).length,
+      booked = d.orders.filter(
+        (o) => o.status === "Booked" && o.parts[i],
+      ).length;
+    box.innerHTML =
+      "<small>Check the pack size, stock and threshold in " +
+      f.unit.value +
+      " before saving.</small>";
+    if (linked || booked) {
+      const old = r.unit === "ml" ? "1 tsp (5 ml)" : "1 " + r.unit;
+      box.innerHTML +=
+        field(
+          old + " equals how many " + target + "?",
+          "equivalent",
+          "",
+          "number",
+          "min=0.000000001",
+        ) +
+        "<small>Use a measured value for this ingredient. This updates " +
+        linked +
+        " recipe(s) and " +
+        booked +
+        " booked order(s). Existing order costs stay fixed.</small>";
+    }
+  }
+  correction();
   function changeUnit() {
     const next = f.unit.value;
     for (const k of ["pack", "qty", "low"])
       if (f[k].value && baseUnit(prev) === baseUnit(next))
         f[k].value = clean((+f[k].value * factor(prev)) / factor(next));
     if (!manualSize) f.pack.value = next === "pcs" ? 1 : "";
+    if (baseUnit(prev) !== baseUnit(next)) {
+      if (
+        !manualKind ||
+        (r.container === Pricing.suggest(r.name || "", r.unit).container &&
+          f.container.value === r.container)
+      ) {
+        f.container.value = Pricing.suggest(
+          f.elements.namedItem("name").value,
+          baseUnit(next),
+        ).container;
+        Pickers.choices(f.container.nextElementSibling, kinds);
+      }
+      if (manualSize || +f.low.value || +f.qty.value) {
+        byCount = true;
+        f.pack.value = next === "pcs" ? 1 : "";
+        f.low.value = +f.low.value ? "" : 0;
+      }
+    }
+    if (
+      r.unit &&
+      baseUnit(next) === r.unit &&
+      baseUnit(prev) !== r.unit &&
+      !r.pending
+    ) {
+      byCount = false;
+      f.pack.value = clean(r.pack / factor(next));
+      f.qty.value = clean(r.qty / factor(next));
+      f.low.value = clean(r.low / factor(next));
+    }
     prev = next;
+    correction();
     refresh();
   }
   f.elements.namedItem("name").oninput = (e) => {
@@ -174,7 +242,7 @@ function ingredient(i) {
       f.unit.value = h.unit;
       Pickers.choices(
         f.unit.nextElementSibling,
-        unitOptions(h.unit, r.unit, true),
+        unitOptions(h.unit, null, true),
       );
       changeUnit();
     }
@@ -211,6 +279,7 @@ function ingredient(i) {
       unit: baseUnit(packUnit),
       packUnit,
       container: f.container.value,
+      equivalent: f.equivalent ? +f.equivalent.value : undefined,
       price: +f.price.value,
     };
     for (let k of ["pack", "qty", "low"]) x[k] = clean(+f[k].value * scale);
