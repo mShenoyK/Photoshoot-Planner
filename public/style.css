@@ -411,3 +411,162 @@ button:disabled {
     padding: 10px;
   }
 }
+.sectionTitle {
+  margin: 22px 0 14px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sectionTitle h2 {
+  margin: 0;
+  line-height: 1.18;
+}
+.sectionTitle .active {
+  min-height: 44px;
+  padding: 10px 16px;
+  white-space: nowrap;
+  gap: 7px;
+  flex: none;
+  margin-left: auto;
+}
+.sectionTitle svg {
+  width: 18px;
+  height: 18px;
+}
+.shell .line {
+  margin: 0 0 12px;
+  padding: 16px;
+}
+.shell .wrap {
+  margin: 0 0 14px;
+  gap: 8px;
+}
+.shell .panel {
+  margin: 12px 0;
+}
+dialog {
+  padding: 20px;
+  scroll-padding: 16px;
+}
+dialog > .row:first-child {
+  margin-bottom: 16px;
+}
+dialog > .row:first-child h2 {
+  margin: 0;
+}
+dialog > .row:first-child button {
+  padding: 10px;
+}
+dialog form > .primary {
+  margin-top: 14px;
+}
+dialog .error:empty {
+  display: none;
+}
+dialog label,
+.shell label {
+  display: block;
+}
+dialog input,
+dialog select {
+  margin: 6px 0 14px;
+  font-size: 16px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.pair label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.pair input,
+.pair select {
+  height: 46px;
+}
+dialog small,
+.note {
+  line-height: 1.45;
+  margin: 0 0 12px;
+}
+.ingredient,
+.estimate,
+.note {
+  padding: 14px;
+  background: #fff2df;
+  border-radius: 16px;
+  margin: 12px 0;
+}
+.ingredient .row input {
+  margin: 0;
+}
+.ingredient .row {
+  margin-bottom: 12px;
+}
+.ingredient button {
+  padding: 8px 12px;
+  font-size: 20px;
+}
+.ingredient small,
+.estimate p:last-child {
+  margin: 0;
+}
+.formula .add {
+  width: 100%;
+  margin: 0 0 12px;
+}
+.formula h3 {
+  margin: 20px 0 8px;
+}
+.formula details {
+  border-bottom: 1px solid #eadccd;
+  margin: 0 0 8px;
+}
+.formula summary {
+  padding: 14px 0;
+}
+.formula a {
+  color: #98462b;
+}
+.estimate {
+  background: #e8f1df;
+  margin: 14px 0 18px;
+  line-height: 1.65;
+}
+.estimate .row {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.estimate p {
+  margin: 10px 0 0;
+}
+.estimate small {
+  margin-top: 8px;
+}
+.note button {
+  flex: none;
+}
+@media (max-width: 390px) {
+  dialog {
+    padding: 15px;
+  }
+  .sectionTitle h2 {
+    font-size: 21px;
+  }
+  .sectionTitle .active {
+    padding: 10px 12px;
+    font-size: 15px;
+  }
+  .pair {
+    gap: 0 8px;
+  }
+  .pair input,
+  .pair select {
+    padding: 9px;
+  }
+  .ingredient {
+    padding: 12px;
+  }
+}

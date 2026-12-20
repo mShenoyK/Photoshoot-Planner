@@ -54,6 +54,7 @@ async function api(action, data = {}) {
       chat = [];
       topic = "";
       page = 0;
+      selectedRecipe = -1;
       login();
       return;
     }
@@ -215,12 +216,12 @@ function home() {
         .slice(0, 4),
     ) ||
     empty(
-      "Start with ingredients in Stock, then create a recipe to book your first order.",
+      "Create a recipe and complete its pack prices in Inventory to book your first order.",
     )
   }`;
 }
 function heading(t, k, b) {
-  return `<div class=row><h2>${t}</h2>${btn(icon("plus") + b, `edit('${k}')`, "active")}</div>`;
+  return `<div class="row sectionTitle"><h2>${t}</h2>${btn(icon("plus") + b, `edit('${k}')`, "active")}</div>`;
 }
 function list(arr) {
   return arr
@@ -282,8 +283,9 @@ function recipes() {
       .map((r, i) =>
         line(
           esc(r.name) +
-            `<small>${r.yield} per batch · ${money(cost(r))} each</small>`,
-          money(r.price) + "<small>Sale price</small>",
+            `<small>${r.yield} per batch · ${Pricing.pending(r, d.items) ? "Missing pack prices" : money(cost(r)) + " each"}</small>`,
+          (r.price ? money(r.price) : "Set price") +
+            "<small>Sale price</small>",
           `edit('recipes',${i})`,
         ),
       )
@@ -293,29 +295,19 @@ function recipes() {
       ))
   );
 }
-function stock() {
-  return (
-    heading("Inventory", "items", "Ingredient") +
-    (d.items
-      .map((t, i) =>
-        line(
-          esc(t.name) +
-            `<small>${money(t.price)} / ${t.pack} ${t.unit}</small>`,
-          `${+t.qty.toFixed(3)} ${t.unit}<small>${t.qty <= t.low ? "Restock" : "In stock"}</small>`,
-          `edit('items',${i})`,
-        ),
-      )
-      .join("") ||
-      empty("Enter the pack size, purchase price and stock on hand."))
-  );
-}
 function edit(k, i) {
-  if (k === "orders" && !d.recipes.length)
-    return show("Add a recipe first", btn("Go to recipes", "go(3)", "primary"));
-  if (k === "recipes" && !d.items.length)
+  if (k === "recipes") return formula(i);
+  if (k === "items") return ingredient(i);
+  if (
+    k === "orders" &&
+    !d.recipes.some((r) => !Pricing.pending(r, d.items) && r.price > 0)
+  )
     return show(
-      "Add ingredients first",
-      btn("Go to stock", "go(4)", "primary"),
+      "Finish recipe pricing",
+      (d.recipes.length
+        ? "<p>Complete the pack prices in Inventory and set a selling price in Recipes.</p>"
+        : "<p>Add your first recipe to start booking orders.</p>") +
+        btn("Go to recipes", "go(3)", "primary"),
     );
   let r = d[k][i] || {},
     name = field(
@@ -331,47 +323,18 @@ function edit(k, i) {
       page === 2 ? date : today(),
       "date",
     );
+  const ready = d.recipes
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => !Pricing.pending(r, d.items) && r.price > 0);
   let body =
-    k === "items"
+    k === "orders"
       ? name +
-        `<label>Unit<select name=unit>${(r.unit ? [r.unit] : ["g", "ml", "pcs"]).map((u) => `<option>${u}</option>`).join("")}</select></label>` +
-        field("Pack size", "pack", r.pack) +
-        field("Pack price (₹)", "price", r.price) +
-        field("Stock on hand", "qty", r.qty ?? 0) +
-        field("Low stock threshold", "low", r.low ?? 0)
-      : k === "recipes"
-        ? name +
-          field("Cookies per batch", "yield", r.yield ?? 12) +
-          "<h3>Ingredients per batch</h3>" +
-          d.items
-            .map((t, j) =>
-              field(t.name + " (" + t.unit + ")", "p" + j, r.parts?.[j] ?? 0),
-            )
-            .join("") +
-          field(
-            "Labour, packaging & other batch costs (₹)",
-            "extra",
-            r.extra ?? 0,
-          ) +
-          field(
-            "Target margin (%)",
-            "margin",
-            r.margin ?? 40,
-            "number",
-            "max=99",
-          ) +
-          "<div id=calc></div>" +
-          field("Selling price per cookie (₹)", "price", r.price)
-        : k === "orders"
-          ? name +
-            day +
-            `<label>Recipe<select name=recipe onchange="this.form.price.value=d.recipes[this.value].price">${d.recipes.map((t, j) => `<option value="${j}">${esc(t.name)}</option>`).join("")}</select></label>` +
-            field("Cookies", "qty", 1) +
-            field("Price per cookie (₹)", "price", d.recipes[0].price) +
-            "<div id=calc></div>"
-          : name +
-            day +
-            (k === "expenses" ? field("Expense (₹)", "amount") : "");
+        day +
+        `<label>Recipe<select name=recipe onchange="this.form.price.value=d.recipes[this.value].price">${ready.map(({ r: t, i: j }) => `<option value="${j}">${esc(t.name)}</option>`).join("")}</select></label>` +
+        field("Cookies", "qty", 1) +
+        field("Price per cookie (₹)", "price", ready[0].r.price) +
+        "<div id=calc></div>"
+      : name + day + (k === "expenses" ? field("Expense (₹)", "amount") : "");
   show(
     {
       items: "Ingredient",
@@ -382,47 +345,17 @@ function edit(k, i) {
     }[k],
     `<form>${body}<button class=primary>Save</button></form>`,
   );
-  if (k === "items" && r.name)
-    modal.insertAdjacentHTML(
-      "beforeend",
-      "<details><summary>Pack price history</summary>" +
-        d.history
-          .filter((h) => h.action === "items" && h.i === i)
-          .reverse()
-          .map(
-            (h) =>
-              "<p>" +
-              new Date(h.at).toLocaleString() +
-              " · " +
-              money(h.record.price) +
-              " / " +
-              h.record.pack +
-              " " +
-              r.unit +
-              "</p>",
-          )
-          .join("") +
-        "</details>",
-    );
   let f = modal.querySelector("form"),
     values = () => {
       let x = Object.fromEntries(new FormData(f));
       for (let key in x)
         if (!["date", "name", "unit"].includes(key)) x[key] = +x[key];
-      if (k === "recipes") x.parts = d.items.map((_, j) => x["p" + j]);
+
       return x;
     };
   f.oninput = () => {
     let x = values(),
       calc = f.querySelector("#calc");
-    if (k === "recipes") {
-      let c = cost(x),
-        target = Math.ceil(c / (1 - x.margin / 100));
-      calc.innerHTML =
-        x.yield && x.margin < 100
-          ? `<p>Batch ${money(c * x.yield)} · Each ${money(c)}</p>${btn("Use suggested price " + money(target), `this.form.price.value=${target};this.form.oninput()`)}<p>Actual margin ${x.price ? ((1 - c / x.price) * 100).toFixed(1) + "%" : "—"}</p>`
-          : "Check yield and margin";
-    }
     if (k === "orders")
       calc.innerHTML = `<p>Total ${money(x.qty * x.price)} · Cost ${money(x.qty * cost(d.recipes[x.recipe]))}</p>`;
   };
@@ -466,7 +399,7 @@ function planner() {
       index,
       (j) => `date='${days[j]}';render()`,
     ) +
-    heading(label(date), "orders", "Order") +
+    heading(label(date), "orders", "New order") +
     (list(arr) || empty("No open orders for this day.")) +
     needs(arr) +
     "<h3>Tasks</h3>" +
@@ -795,6 +728,10 @@ function answer(q) {
     );
   }
   if (recipe && !range) {
+    if (Pricing.pending(recipe, d.items))
+      return (
+        "Complete the pack prices in Inventory for " + recipe.name + " first."
+      );
     let c = cost(recipe);
     return (
       recipe.name +

@@ -1,3 +1,4 @@
+import "./public/pricing.js";
 import express from "express";
 import pg from "pg";
 import { DatabaseSync } from "node:sqlite";
@@ -239,7 +240,81 @@ app.post("/api", async (req, res) => {
             if (v.user === user && k !== token) tokens.delete(k);
           break;
         }
+        case "formula": {
+          check(
+            Array.isArray(x.lines) &&
+              x.lines.length > 0 &&
+              x.lines.length <= 200,
+            "Include at least one ingredient.",
+          );
+          const parts = items.map(() => 0),
+            measures = {};
+          for (const line of x.lines) {
+            check(
+              typeof line.name === "string" &&
+                line.name.trim() &&
+                line.name.length <= 90 &&
+                Object.hasOwn(Pricing.units, line.unit),
+            );
+            const label = line.name.trim(),
+              [base, factor] = Pricing.units[line.unit];
+            let j = items.findIndex(
+              (t) => t.name.toLowerCase() === label.toLowerCase(),
+            );
+            if (j < 0) {
+              j = items.length;
+              items.push({
+                name: label,
+                unit: base,
+                packUnit: base,
+                pack: 1,
+                price: 0,
+                qty: 0,
+                low: 0,
+                pending: true,
+              });
+            }
+            check(items[j].unit === base, "Use a compatible unit for " + label);
+            check(!parts[j], "Combine duplicate rows for " + label);
+            parts[j] = number(
+              number(line.amount, 0.000001) * factor,
+              0.000000001,
+            );
+            measures[j] = line.unit;
+          }
+          let inputs = {};
+          for (const key of [...Object.keys(Pricing.defaults), "other"])
+            inputs[key] = number(x.inputs[key]);
+          check(
+            inputs.batches >= 1 &&
+              Number.isInteger(inputs.batches) &&
+              inputs.weight > 0 &&
+              inputs.marketLow <= inputs.marketHigh,
+            "Check cookie weight, recovery batches and price range.",
+          );
+          check(
+            Number.isInteger(x.yield) && x.margin <= 99,
+            "Check batch size and margin.",
+          );
+          save(recipes, {
+            name: name(),
+            parts,
+            measures,
+            inputs,
+            yield: number(x.yield, 1),
+            extra: number(Pricing.extra(inputs)),
+            margin: number(x.margin),
+            price: number(x.price),
+          });
+          break;
+        }
         case "items":
+          const packUnit = x.packUnit ?? x.unit;
+          check(
+            Object.hasOwn(Pricing.units, packUnit) &&
+              Pricing.units[packUnit][0] === x.unit,
+          );
+
           check(
             ["g", "ml", "pcs"].includes(x.unit) &&
               (!items[i] || items[i].unit === x.unit),
@@ -247,6 +322,7 @@ app.post("/api", async (req, res) => {
           save(items, {
             name: name(),
             unit: x.unit,
+            packUnit,
             qty: number(x.qty),
             low: number(x.low),
             pack: number(x.pack, 0.001),
@@ -274,6 +350,10 @@ app.post("/api", async (req, res) => {
         case "orders": {
           let r = recipes[x.recipe];
           check(Number.isInteger(x.recipe) && r && Number.isInteger(x.qty));
+          check(
+            !Pricing.pending(r, items),
+            "Complete the missing ingredient prices in Inventory first.",
+          );
           let qty = number(x.qty, 1),
             parts = r.parts.map((n) => (n * qty) / r.yield);
           let cost = parts.reduce(
@@ -329,7 +409,15 @@ app.post("/api", async (req, res) => {
         default:
           check(false);
       }
-      if (action !== "chat")
+      if (action === "formula")
+        d.history.push({
+          at: new Date(),
+          who,
+          action: "recipes",
+          i: i ?? recipes.length - 1,
+          record: recipes[i ?? recipes.length - 1],
+        });
+      else if (action !== "chat")
         d.history.push({
           at: new Date(),
           who,
