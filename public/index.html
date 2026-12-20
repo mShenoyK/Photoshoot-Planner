@@ -2,15 +2,31 @@
 <html lang="en">
   <meta charset="utf-8" /><meta
     name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><title>Biscuddle • Bakery studio</title>
+    content="width=device-width, initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+  /><meta name="theme-color" content="#fff9ee" /><meta
+    name="apple-mobile-web-app-capable"
+    content="yes"
+  /><link rel="apple-touch-icon" href="/icon-180.png" /><link
+    rel="icon"
+    href="/icon-192.png"
+  /><link rel="manifest" href="/manifest.webmanifest" /><title>
+    Biscuddle • Bakery studio
+  </title>
   <link rel="stylesheet" href="style.css" />
   <body>
-    <main></main>
+    <main>
+      <div class="launch" role="status">
+        <img src="/icon-180.png" alt="" width="96" height="96" />
+        <div class="logo">Biscuddle</div>
+        <p>Opening your Studio…</p>
+      </div>
+    </main>
+    <div id="notice" role="status"></div>
     <dialog></dialog>
     <script src="/icons/lucide.min.js"></script>
     <script src="pricing.js"></script>
     <script src="calculator.js"></script>
-    <script src="app.js?v=pricing-1"></script>
+    <script src="mobile.js"></script>
+    <script src="app.js?v=mobile-1"></script>
   </body>
 </html>

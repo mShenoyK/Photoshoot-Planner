@@ -17,3 +17,9 @@ Local runs use bakery.sqlite. Keep it private and backed up. Set DATABASE_URL fo
 The biscuddle branch is an independent project with its own root and history. Keep Biscuddle changes on this branch. Never merge into main or carpool. Render uses the Biscuddle Blueprint in Singapore. Manage the existing Blueprint instead of creating another database. It specifies a paid 1 GB Basic PostgreSQL database and free web service. The database accepts internal connections only. Check /healthz for database readiness. Local changes and preview data are separate from production.
 
 Run node persistence.test.mjs for restart and account tests. Run npm test with Chromium installed (set CHROME to the browser executable if needed). Tests use an isolated in-memory database.
+
+## Mobile Studio
+
+Use Add to Home Screen in Safari or Install in supported browsers over HTTPS. The service worker only provides a retry page for failed navigation. It never stores account responses, PINs or bakery records. A connection is required to read or save data. On phones, drag the drawer header down, use Back, tap outside or press Close to dismiss. Unsaved edits require confirmation.
+
+Run node mobile.test.mjs to exercise the phone and desktop layouts, touch dismissal, draft protection and offline fallback.

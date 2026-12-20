@@ -125,25 +125,27 @@ function ingredient(i) {
     .filter((h) => h.action === "items" && h.i === i && h.record)
     .reverse();
   if (history.length)
-    modal.insertAdjacentHTML(
-      "beforeend",
-      "<details><summary>Pack price history</summary>" +
-        history
-          .map(
-            ({ at, record: t }) =>
-              "<p>" +
-              new Date(at).toLocaleString() +
-              " · " +
-              money(t.price) +
-              " / " +
-              t.pack +
-              " " +
-              t.unit +
-              "</p>",
-          )
-          .join("") +
-        "</details>",
-    );
+    modal
+      .querySelector(".sheetBody")
+      .insertAdjacentHTML(
+        "beforeend",
+        "<details><summary>Pack price history</summary>" +
+          history
+            .map(
+              ({ at, record: t }) =>
+                "<p>" +
+                new Date(at).toLocaleString() +
+                " · " +
+                money(t.price) +
+                " / " +
+                t.pack +
+                " " +
+                t.unit +
+                "</p>",
+            )
+            .join("") +
+          "</details>",
+      );
 }
 function formula(i) {
   const r = d.recipes[i] || {},
@@ -233,6 +235,7 @@ function formula(i) {
     match();
     input.oninput = match;
     row.querySelector("button").onclick = () => {
+      dirty = true;
       row.remove();
       update();
     };

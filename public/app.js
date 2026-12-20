@@ -27,7 +27,7 @@ const icon = (n) => `<i data-lucide="${n}"></i>`,
     `<button type=button class="${c}" onclick="${fn}">${t}</button>`,
   icons = () => lucide.createIcons();
 const field = (title, key, v = "", type = "number", attrs = "") =>
-  `<label>${esc(title)}<input name="${key}" type="${type}" value="${esc(v)}" required ${type === "number" ? "min=0 step=any" : ""} ${attrs}></label>`;
+  `<label>${esc(title)}<input name="${key}" type="${type}" ${type === "number" ? "inputmode=decimal" : ""} value="${esc(v)}" required ${type === "number" ? "min=0 step=any" : ""} ${attrs}></label>`;
 const line = (a, b, fn) =>
     btn(`<span>${a}</span><span>${b}</span>`, fn, "line"),
   empty = (t) => `<p class=panel>${t}</p>`;
@@ -40,6 +40,13 @@ let d,
   filter = "Open",
   chat = [];
 async function api(action, data = {}) {
+  const submit = modal.open && action !== "read";
+  if (submit && saving) return false;
+  if (submit) {
+    saving = true;
+    modal.setAttribute("aria-busy", "true");
+  }
+
   try {
     let r = await fetch("/api", {
         method: "POST",
@@ -48,19 +55,20 @@ async function api(action, data = {}) {
       }),
       j = await r.json();
     if (r.status === 401 || action === "logout") {
-      modal.close();
+      await closeSheet();
       modal.innerHTML = "";
       d = null;
       chat = [];
       topic = "";
       page = 0;
+      history.replaceState({ page: 0 }, "");
       selectedRecipe = -1;
       login();
       return;
     }
     if (j.error) throw Error(j.error);
     d = j;
-    modal.close();
+    await closeSheet();
     if (d.setup) {
       setupPIN();
       return false;
@@ -71,8 +79,22 @@ async function api(action, data = {}) {
     return true;
   } catch (e) {
     let el = document.querySelector("dialog[open] .error,.login .error");
-    if (el) el.textContent = e.message;
-    else alert(e.message);
+    if (el)
+      el.textContent = navigator.onLine
+        ? e.message
+        : "Offline. Reconnect and try again.";
+    else if (main.querySelector(".launch")) {
+      main.querySelector(".launch p").textContent =
+        "Unable to connect. Check your connection and retry.";
+      main
+        .querySelector(".launch")
+        .insertAdjacentHTML("beforeend", btn("Try again", "location.reload()"));
+    } else notice(e.message);
+  } finally {
+    if (submit) {
+      saving = false;
+      modal.removeAttribute("aria-busy");
+    }
   }
 }
 function setupPIN() {
@@ -151,11 +173,6 @@ function login(i = 0, mode = "welcome", invite = "") {
     submit.disabled = false;
   };
 }
-function show(title, body) {
-  modal.innerHTML = `<div class=row><h2>${title}</h2>${btn(icon("x"), "modal.close()")}</div>${body}<p role=alert class=error></p>`;
-  modal.showModal();
-  icons();
-}
 function profile() {
   show(
     d.who + " · " + (d.who === "Mohith" ? "Admin" : "User"),
@@ -181,13 +198,27 @@ const pages = ["Home", "Orders", "Planner", "Recipes", "Stock", "P&L", "Ask"],
     "sparkles",
   ];
 function go(p) {
+  const previous = page;
   page = p;
-  modal.close();
+  if (history.state?.sheet && previous !== p) {
+    closeSheet(false);
+    history.replaceState({ page }, "");
+  } else {
+    closeSheet();
+    if (phone.matches && previous !== p) history.pushState({ page }, "");
+  }
   render();
   window.scrollTo(0, 0);
 }
 function render() {
   main.innerHTML = `<div class=shell><header><div class=logo>Biscuddle</div>${btn(icon("circle-user-round") + d.who, "profile()")}</header><nav>${pages.map((p, i) => btn(icon(symbols[i]) + p, `go(${i})`, page === i ? "active" : "")).join("")}</nav>${[home, orders, planner, recipes, stock, profit, assistant][page]()}</div>`;
+  main.querySelector("nav .active")?.setAttribute("aria-current", "page");
+  if (page === 2) {
+    const prev = main.querySelector('[data-lucide="chevron-left"]');
+    const next = main.querySelector('[data-lucide="chevron-right"]');
+    prev?.parentElement.setAttribute("aria-label", "Previous week");
+    next?.parentElement.setAttribute("aria-label", "Next week");
+  }
   icons();
 }
 const openOrders = () =>
@@ -244,7 +275,7 @@ function detail(i) {
     }[o.status];
   show(
     esc(o.name),
-    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `if(confirm('Cancel this order?'))api('advance',{i:${i},x:{cancel:true}})`) : ""}`,
+    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
   );
 }
 function orders() {
@@ -782,4 +813,5 @@ function startStudio() {
   if (index >= 0 && /^[0-9]{6}$/.test(code)) login(index, "set", code);
   else api("read");
 }
+initMobile();
 startStudio();
