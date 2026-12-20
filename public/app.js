@@ -251,10 +251,7 @@ function home() {
       openOrders()
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(0, 4),
-    ) ||
-    empty(
-      "Create a recipe and complete its pack prices in Inventory to book your first order.",
-    )
+    ) || empty("No upcoming orders. Choose New order to book a sale.")
   }`;
 }
 function heading(t, k, b) {
@@ -290,7 +287,7 @@ function detail(i) {
     }[o.status];
   show(
     esc(o.name),
-    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3><p>${o.boxes ? boxLabel(o) + " · " + money(o.boxPrice) + " per box" : money(o.price) + " per cookie"}</p>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${o.units?.[j] ?? d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
+    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3><p>${o.boxes ? boxLabel(o) + " · " + money(o.boxPrice) + " per box" : money(o.price) + " per cookie"}</p>Sale ${money(o.total)} · ${o.missing?.length ? "Cost pending<p>Complete pack prices in Inventory for " + o.missing.map((j) => esc(d.items[j].name)).join(", ") + ".</p>" : `Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>`}${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${o.units?.[j] ?? d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
   );
 }
 function orders() {
@@ -347,15 +344,10 @@ function recipes() {
 function edit(k, i) {
   if (k === "recipes") return formula(i);
   if (k === "items") return ingredient(i);
-  if (
-    k === "orders" &&
-    !d.recipes.some((r) => !Pricing.pending(r, d.items) && r.price > 0)
-  )
+  if (k === "orders" && !d.recipes.length)
     return show(
-      "Finish recipe pricing",
-      (d.recipes.length
-        ? "<p>Complete the pack prices in Inventory and set a selling price in Recipes.</p>"
-        : "<p>Add your first recipe to start booking orders.</p>") +
+      "Add a recipe",
+      "<p>Add your first recipe to start booking orders.</p>" +
         btn("Go to recipes", "go(3)", "primary"),
     );
   let r = d[k][i] || {},
@@ -372,9 +364,6 @@ function edit(k, i) {
       page === 2 ? date : today(),
       "date",
     );
-  const ready = d.recipes
-    .map((r, i) => ({ r, i }))
-    .filter(({ r }) => !Pricing.pending(r, d.items) && r.price > 0);
   let body =
     k === "orders"
       ? name +
@@ -382,18 +371,18 @@ function edit(k, i) {
         Pickers.picker(
           "Recipe",
           "recipe",
-          ready.map(({ r, i }) => [i, r.name]),
-          ready[0].i,
+          d.recipes.map((r, i) => [i, r.name]),
+          0,
         ) +
         '<div class="pair" role="group" aria-label="Sell by"><button type=button class=active aria-pressed=true id=pieces>Cookies</button><button type=button aria-pressed=false id=boxed>Boxes</button></div><br>' +
         "<div id=pieceFields><div class=pair>" +
         field("Cookies", "qty", 1) +
-        field("Price per cookie (₹)", "price", ready[0].r.price) +
+        field("Price per cookie (₹)", "price", d.recipes[0].price || "") +
         "</div></div><div id=boxFields hidden><div class=pair>" +
         field("Number of boxes", "boxes", 1) +
         field("Cookies per box", "perBox", "") +
         "</div>" +
-        field("Price per box (₹)", "boxPrice", "") +
+        field("Selling price per box (₹)", "boxPrice", "") +
         "</div><div id=calc aria-live=polite></div>"
       : name + day + (k === "expenses" ? field("Expense (₹)", "amount") : "");
   show(
@@ -415,27 +404,12 @@ function edit(k, i) {
       return x;
     };
   if (k === "orders") {
-    let custom = false;
-    const suggest = () => {
-      if (!custom)
-        f.boxPrice.value =
-          +f.perBox.value > 0
-            ? +(+f.perBox.value * +f.price.value).toFixed(2)
-            : "";
-    };
     f.recipe.onchange = () => {
-      f.price.value = d.recipes[f.recipe.value].price;
-      custom = false;
-      suggest();
+      f.price.value = d.recipes[f.recipe.value].price || "";
+      f.boxPrice.value = "";
     };
-    f.price.oninput = () => {
-      custom = false;
-      suggest();
-    };
-    f.perBox.oninput = suggest;
-    f.boxPrice.oninput = () => {
-      custom = f.boxPrice.value !== "";
-    };
+    f.boxPrice.min = "0.01";
+    f.boxPrice.step = "0.01";
     for (const input of [f.qty, f.boxes, f.perBox]) {
       input.min = 1;
       input.step = 1;
@@ -478,15 +452,22 @@ function edit(k, i) {
         : "Enter a whole number of cookies.";
       return;
     }
+    const recipe = d.recipes[x.recipe];
+    const missing = Pricing.pending(recipe, d.items);
+    const amount =
+      boxed && !x.boxPrice
+        ? "Enter the selling price per box"
+        : "Total " + money(total);
     calc.innerHTML =
-      (boxed
-        ? "<small>" +
-          qty +
-          " cookies · " +
-          money(x.boxPrice / x.perBox) +
-          " per cookie</small>"
-        : "") +
-      `<p>Total ${money(total)} · Cost ${money(qty * cost(d.recipes[x.recipe]))}</p>`;
+      (boxed ? "<small>" + qty + " cookies</small>" : "") +
+      "<p>" +
+      amount +
+      " · " +
+      (missing ? "Cost pending" : "Cost " + money(qty * cost(recipe))) +
+      "</p>" +
+      (missing
+        ? "<small>You can book now. Complete missing pack prices in Inventory before baking.</small>"
+        : "");
   };
   f.onchange = f.oninput;
   f.oninput();

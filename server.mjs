@@ -414,6 +414,16 @@ app.post("/api", async (req, res) => {
             pack: number(x.pack, 0.001),
             price: number(x.price),
           });
+          for (const o of orders) {
+            if (o.status !== "Booked" || !o.missing?.includes(i)) continue;
+            o.knownCost += (o.parts[i] * items[i].price) / items[i].pack;
+            o.missing = o.missing.filter((j) => j !== i);
+            if (!o.missing.length) {
+              o.cost = +o.knownCost.toFixed(2);
+              delete o.knownCost;
+              delete o.missing;
+            }
+          }
           break;
         case "recipes":
           check(
@@ -443,11 +453,15 @@ app.post("/api", async (req, res) => {
           };
           const boxes = boxed ? whole(x.boxes) : 0,
             perBox = boxed ? whole(x.perBox) : 1;
-          const rate = number(boxed ? x.boxPrice : x.price);
+          const rate = boxed ? number(x.boxPrice, 0.01) : number(x.price);
+          if (boxed)
+            check(
+              +rate.toFixed(2) === rate,
+              "Use up to two decimal places for the box price.",
+            );
           const qty = boxed ? whole(boxes * perBox) : whole(x.qty);
-          check(
-            !Pricing.pending(r, items),
-            "Complete the missing ingredient prices in Inventory first.",
+          const missing = r.parts.flatMap((n, j) =>
+            n && items[j].pending ? [j] : [],
           );
           const parts = r.parts.map((n) => (n * qty) / r.yield);
           let cost = parts.reduce(
@@ -463,7 +477,9 @@ app.post("/api", async (req, res) => {
             price: rate / perBox,
             qty,
             parts,
-            cost: +cost.toFixed(2),
+            ...(missing.length
+              ? { missing, knownCost: cost, cost: null }
+              : { cost: +cost.toFixed(2) }),
             total: +(rate * (boxed ? boxes : qty)).toFixed(2),
             status: "Booked",
           });
@@ -477,6 +493,10 @@ app.post("/api", async (req, res) => {
             o.status = "Cancelled";
             break;
           }
+          check(
+            !o.missing?.length,
+            "Complete missing pack prices in Inventory before baking.",
+          );
           if (o.status === "Booked")
             o.parts.forEach((n, j) => {
               let t = items[j];

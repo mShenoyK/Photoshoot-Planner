@@ -195,6 +195,18 @@ try {
   assert.equal(await p.locator("[name=stockRecipe]").inputValue(), "1");
   assert.equal(await p.locator(".line").count(), 2);
   await p.screenshot({ path: "../stock.png" });
+  await click("Orders");
+  await click("New order");
+  await click("Recipe");
+  await p.getByRole("option", { name: "Butter cookies", exact: true }).click();
+  await fill("name", "Early booking");
+  await click("Boxes");
+  await fill("boxes", 3);
+  await fill("perBox", 4);
+  await fill("boxPrice", 250);
+  await p.getByText("Total ₹750 · Cost pending").waitFor();
+  await save();
+  await click("Stock");
   for (const [name, unit, pack, price] of [
     ["Butter", "kg", 1, 500],
     ["Vanilla", "ml", 100, 200],
@@ -225,8 +237,11 @@ try {
   await click("Boxes");
   await fill("boxes", 2);
   await fill("perBox", 5);
-  assert.equal(await p.locator("[name=boxPrice]").inputValue(), "235");
+  assert.equal(await p.locator("[name=boxPrice]").inputValue(), "");
   await fill("boxPrice", 220);
+  await fill("perBox", 6);
+  assert.equal(await p.locator("[name=boxPrice]").inputValue(), "220");
+  await fill("perBox", 5);
   await click("Cookies");
   await p.getByText("Total ₹470 · Cost ₹278").waitFor();
   await click("Boxes");

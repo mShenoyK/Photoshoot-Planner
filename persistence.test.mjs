@@ -140,6 +140,31 @@ try {
   assert.equal(sale.total, 118.5);
   assert.equal(sale.parts[0], 24);
   assert.equal((await call("advance", { i: 2, x: {} })).items[0].qty, 36);
+  await call("formula", {
+    x: {
+      ...x,
+      name: "Ragi cookies",
+      price: 0,
+      lines: [{ name: "Ragi", amount: 100, unit: "g" }],
+    },
+  });
+  const ragi = { ...box, recipe: 3, boxPrice: 250 };
+  await call("orders", { x: { ...ragi, boxPrice: 0 } }, 400);
+  const pending = (await call("orders", { x: ragi })).orders[3];
+  assert.equal(pending.cost, null);
+  assert.equal(pending.total, 750);
+  assert.equal(pending.boxPrice, 250);
+  assert.equal(pending.price, 62.5);
+  await call("advance", { i: 3, x: {} }, 400);
+  const priced = await call("items", {
+    i: 2,
+    x: { name: "Ragi", unit: "g", pack: 500, qty: 500, price: 100, low: 10 },
+  });
+  assert.equal(
+    priced.orders[3].cost,
+    +(24 + 1.2 * 0.76 * Baking.rate(0)).toFixed(2),
+  );
+  assert.equal(priced.orders[3].total, 750);
   await call("expenses", { x: { name: "Delivery", amount: 10, date } });
   await call("tasks", { x: { name: "Clean", date } });
   const saved = await call("chat", {
