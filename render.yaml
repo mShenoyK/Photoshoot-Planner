@@ -1,17 +1,20 @@
 databases:
   - name: biscuddle-db
-    plan: free
+    plan: basic-256mb
+    diskSizeGB: 1
+    postgresMajorVersion: "17"
     region: singapore
     ipAllowList: []
 services:
   - type: web
-    name: biscuddle
+    name: Photoshoot-Planner
     runtime: node
     branch: biscuddle
     plan: free
     region: singapore
     buildCommand: npm ci
     startCommand: npm start
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: 24.22.3

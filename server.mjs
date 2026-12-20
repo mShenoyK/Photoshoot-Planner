@@ -41,6 +41,15 @@ if (!(await get())) {
     }),
   );
 }
+app.get("/healthz", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const [state] = await sql("SELECT version FROM bakery WHERE id=1");
+    res.sendStatus(state ? 200 : 503);
+  } catch {
+    res.sendStatus(503);
+  }
+});
 app.use(express.json(), express.static("public"));
 for (let font of ["nunito", "fraunces"])
   app.use(
