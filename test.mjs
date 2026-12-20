@@ -56,10 +56,11 @@ try {
   for (let [k, v] of Object.entries({
     name: "Flour",
     pack: 1000,
-    qty: 500,
+    count: 0.5,
     price: 100,
   }))
     await fill(k, v);
+  assert.equal(await p.locator("[name=qty]").inputValue(), "500");
   await save();
   await click("Recipes");
   await click("Recipe");
@@ -86,6 +87,29 @@ try {
   }
   await click("Stock");
   await p.getByText(/380 g/).waitFor();
+  await p.getByText(/0[.]38 packets/).waitFor();
+  await click("Ingredient");
+  for (const [name, container, unit] of [
+    ["Eggs", "Unit", "pcs"],
+    ["Milk", "Carton", "L"],
+    ["Vanilla extract", "Bottle", "ml"],
+  ]) {
+    await fill("name", name);
+    assert.equal(await p.locator("[name=container]").inputValue(), container);
+    assert.equal(await p.locator("[name=unit]").inputValue(), unit);
+  }
+  await fill("name", "Almond extract");
+  await fill("count", 3);
+  await fill("pack", 100);
+  await fill("price", 80);
+  assert.match(
+    await p.locator("#packInfo").innerText(),
+    /300 ml on hand.*₹240/,
+  );
+  await fill("qty", 250);
+  assert.equal(await p.locator("[name=count]").inputValue(), "2.5");
+  await save();
+  await p.getByText(/2[.]5 bottles/).waitFor();
   await click("P&L");
   await p.getByText("₹108 net").waitFor();
   await click("Expense");

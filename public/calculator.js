@@ -10,6 +10,18 @@ const unitOptions = (u, base, pack = false) =>
         (!pack || !["tsp", "tbsp", "mg"].includes(k)),
     )
     .map((k) => [k, k]);
+function packCount(t) {
+  const n = clean(t.qty / t.pack),
+    kind = (
+      t.container || Pricing.suggest(t.name, t.unit).container
+    ).toLowerCase();
+  return (
+    n.toLocaleString("en-IN", { maximumFractionDigits: 3 }) +
+    " " +
+    kind +
+    (n === 1 ? "" : kind === "box" ? "es" : "s")
+  );
+}
 function stock() {
   const recipe = d.recipes[selectedRecipe];
   const rows = d.items
@@ -41,6 +53,8 @@ function stock() {
               " " +
               unit +
               "<small>" +
+              packCount(t) +
+              " · " +
               (t.qty <= t.low ? "Restock" : "In stock") +
               "</small>",
         "edit('items'," + j + ")",
@@ -69,33 +83,125 @@ function stock() {
 }
 function ingredient(i) {
   const r = d.items[i] || {},
-    unit = r.packUnit || r.unit || "g",
-    scale = factor(unit);
+    hint = Pricing.suggest(r.name || "", r.unit),
+    unit = r.pending ? hint.unit : r.packUnit || hint.unit,
+    scale = factor(unit),
+    kinds = Pricing.containers.map((k) => [k, k]);
   show(
     "Ingredient",
     "<form>" +
       field("Name", "name", r.name, "text", "maxlength=90") +
-      Pickers.picker("Unit", "unit", unitOptions(unit, r.unit, true), unit) +
-      "<small>Pack size, stock and threshold use this unit.</small><div class=pair>" +
-      field(
-        "Pack size",
-        "pack",
-        r.pending || !r.pack ? "" : clean(r.pack / scale),
+      "<div class=pair>" +
+      Pickers.picker(
+        "Packaging",
+        "container",
+        kinds,
+        r.container || hint.container,
       ) +
-      field("Pack price (₹)", "price", r.pending ? "" : r.price) +
+      field(
+        "Count on hand",
+        "count",
+        r.pending || !r.pack ? 0 : clean(r.qty / r.pack),
+      ) +
+      field(
+        "Size per pack",
+        "pack",
+        r.pending || !r.pack
+          ? unit === "pcs"
+            ? 1
+            : ""
+          : clean(r.pack / scale),
+      ) +
+      Pickers.picker("Unit", "unit", unitOptions(unit, r.unit, true), unit) +
+      field("Price per pack (₹)", "price", r.pending ? "" : r.price) +
       field("Stock on hand", "qty", clean((r.qty || 0) / scale)) +
+      "</div><small id=stockHelp></small>" +
       field("Low stock threshold", "low", clean((r.low || 0) / scale)) +
-      "</div><button class=primary>Save</button></form>",
+      "<div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
   );
-  const f = modal.querySelector("form");
-  let prev = unit;
-  f.unit.onchange = () => {
+  const f = modal.querySelector("form"),
+    count = f.elements.namedItem("count");
+  let prev = unit,
+    byCount = !r.pack || r.pending,
+    manualUnit = !!r.unit,
+    manualKind = !!r.container,
+    manualSize = !!r.pack && !r.pending;
+  function refresh() {
+    const size = +f.pack.value,
+      u = f.unit.value,
+      kind = f.container.value.toLowerCase();
+    if (byCount) f.qty.value = clean(+count.value * size);
+    else count.value = size ? clean(+f.qty.value / size) : "";
+    f.querySelector("#stockHelp").textContent =
+      "Enter a count or stock in " +
+      u +
+      ". Fractions are allowed. The threshold also uses " +
+      u +
+      ".";
+    f.querySelector("#packInfo").textContent = size
+      ? "1 " +
+        kind +
+        " = " +
+        size +
+        " " +
+        u +
+        " · " +
+        +f.qty.value +
+        " " +
+        u +
+        " on hand" +
+        (f.price.value !== ""
+          ? " · " + money(+count.value * +f.price.value) + " stock value"
+          : "")
+      : "Enter the size of one " + kind + ".";
+  }
+  function changeUnit() {
     const next = f.unit.value;
-    for (let k of ["pack", "qty", "low"])
+    for (const k of ["pack", "qty", "low"])
       if (f[k].value && baseUnit(prev) === baseUnit(next))
         f[k].value = clean((+f[k].value * factor(prev)) / factor(next));
+    if (!manualSize) f.pack.value = next === "pcs" ? 1 : "";
     prev = next;
+    refresh();
+  }
+  f.elements.namedItem("name").oninput = (e) => {
+    const h = Pricing.suggest(e.target.value, r.unit);
+    if (!manualKind) {
+      f.container.value = h.container;
+      Pickers.choices(f.container.nextElementSibling, kinds);
+    }
+    if (!manualUnit && !manualSize && h.unit !== prev) {
+      f.unit.value = h.unit;
+      Pickers.choices(
+        f.unit.nextElementSibling,
+        unitOptions(h.unit, r.unit, true),
+      );
+      changeUnit();
+    }
+    refresh();
   };
+  f.container.onchange = () => {
+    manualKind = true;
+    refresh();
+  };
+  f.unit.onchange = () => {
+    manualUnit = true;
+    changeUnit();
+  };
+  count.oninput = () => {
+    byCount = true;
+    refresh();
+  };
+  f.qty.oninput = () => {
+    byCount = false;
+    refresh();
+  };
+  f.pack.oninput = () => {
+    manualSize = true;
+    refresh();
+  };
+  f.price.oninput = refresh;
+  refresh();
   f.onsubmit = (e) => {
     e.preventDefault();
     const packUnit = f.unit.value,
@@ -104,9 +210,11 @@ function ingredient(i) {
       name: f.elements.namedItem("name").value,
       unit: baseUnit(packUnit),
       packUnit,
+      container: f.container.value,
       price: +f.price.value,
     };
     for (let k of ["pack", "qty", "low"]) x[k] = clean(+f[k].value * scale);
+    if (i == null) selectedRecipe = -1;
     api("items", { i, x });
   };
   const history = d.history
@@ -354,10 +462,17 @@ function formula(i) {
       "</div><small></small>";
     const input = row.querySelector("input"),
       select = row.querySelector(".pick");
+    let chosen = !!name;
+    select.previousElementSibling.onchange = () => {
+      chosen = true;
+    };
     function match() {
       const t = d.items.find(
         (t) => t.name.toLowerCase() === input.value.trim().toLowerCase(),
       );
+      const measure = select.previousElementSibling;
+      if (!chosen || (t && baseUnit(measure.value) !== t.unit))
+        measure.value = t?.unit || baseUnit(Pricing.suggest(input.value).unit);
       Pickers.choices(select, unitOptions(null, t?.unit));
     }
     match();

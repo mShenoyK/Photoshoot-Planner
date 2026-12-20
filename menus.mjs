@@ -69,7 +69,7 @@ function openList(anchor, all = false) {
     Math.min(330, (window.visualViewport?.height || innerHeight) * 0.5) + "px";
   anchor.setAttribute("aria-expanded", "true");
   anchor.setAttribute("aria-controls", menu.id);
-  active = { menu, anchor };
+  active = { menu, anchor, position: anchor.getBoundingClientRect() };
   for (const [id, label] of items) {
     const item = document.createElement("md-menu-item");
     item.type = "option";
@@ -204,8 +204,18 @@ document.addEventListener(
 document.addEventListener(
   "scroll",
   (e) => {
-    if (active && (e.target === document || e.target.contains?.(active.anchor)))
-      dismiss();
+    if (
+      active &&
+      (e.target === document || e.target.contains?.(active.anchor))
+    ) {
+      // A pending scroll event from bringing the trigger into view can arrive after opening.
+      const rect = active.anchor.getBoundingClientRect();
+      if (
+        rect.top !== active.position.top ||
+        rect.left !== active.position.left
+      )
+        dismiss();
+    }
   },
   true,
 );

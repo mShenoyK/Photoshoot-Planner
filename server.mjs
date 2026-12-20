@@ -380,7 +380,13 @@ app.post("/api", async (req, res) => {
             ["g", "ml", "pcs"].includes(x.unit) &&
               (!items[i] || items[i].unit === x.unit),
           );
+          const container =
+            x.container ??
+            items[i]?.container ??
+            Pricing.suggest(name(), x.unit).container;
+          check(Pricing.containers.includes(container));
           save(items, {
+            container,
             name: name(),
             unit: x.unit,
             packUnit,
