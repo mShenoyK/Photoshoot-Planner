@@ -1,0 +1,753 @@
+const main = document.querySelector("main"),
+  modal = document.querySelector("dialog"),
+  users = ["Prathiksha", "Mohith"];
+const esc = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const money = (n) =>
+    "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 }),
+  sum = (a, key) => a.reduce((s, t) => s + t[key], 0);
+const iso = (d) => d.toLocaleDateString("sv-SE"),
+  today = () => iso(new Date()),
+  shift = (s, n) => {
+    let d = new Date(s + "T12:00");
+    d.setDate(d.getDate() + n);
+    return iso(d);
+  },
+  label = (s) =>
+    new Date(s + "T12:00").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+const icon = (n) => `<i data-lucide="${n}"></i>`,
+  btn = (t, fn, c = "") =>
+    `<button type=button class="${c}" onclick="${fn}">${t}</button>`,
+  icons = () => lucide.createIcons();
+const field = (title, key, v = "", type = "number", attrs = "") =>
+  `<label>${esc(title)}<input name="${key}" type="${type}" value="${esc(v)}" required ${type === "number" ? "min=0 step=any" : ""} ${attrs}></label>`;
+const line = (a, b, fn) =>
+    btn(`<span>${a}</span><span>${b}</span>`, fn, "line"),
+  empty = (t) => `<p class=panel>${t}</p>`;
+let d,
+  page = 0,
+  choice = 0,
+  date = today(),
+  month = date.slice(0, 7),
+  week = -1,
+  filter = "Open",
+  chat = [];
+async function api(action, data = {}) {
+  try {
+    let r = await fetch("/api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: d?.version, action, ...data }),
+      }),
+      j = await r.json();
+    if (r.status === 401 || action === "logout") {
+      modal.close();
+      modal.innerHTML = "";
+      d = null;
+      chat = [];
+      topic = "";
+      page = 0;
+      login();
+      return;
+    }
+    if (j.error) throw Error(j.error);
+    d = j;
+    modal.close();
+    render();
+  } catch (e) {
+    let el = document.querySelector("dialog[open] .error,.login .error");
+    if (el) el.textContent = e.message;
+    else alert(e.message);
+  }
+}
+function login(i = 0) {
+  choice = i;
+  main.innerHTML = `<div class=login><form onsubmit="event.preventDefault();api('login',{user:users[choice],pin:this.pin.value})"><div class=logo>Biscuddle</div><div class=tag>Bakery studio</div><img src="cookies.svg" alt=""><h2>Welcome back</h2><div class=row>${users.map((u, j) => btn(`<span class=avatar>${u[0]}</span>${u}<small>${j ? "Admin" : "User"}</small>`, `login(${j})`, i === j ? "chosen" : "")).join("")}</div><input aria-label="Six digit PIN" type=password maxlength=6 pattern="[0-9]{6}" inputmode=numeric required name=pin placeholder="Enter 6-digit PIN"><div class=error role=alert></div><button class=primary>Unlock studio ${icon("arrow-right")}</button></form></div>`;
+  icons();
+}
+function show(title, body) {
+  modal.innerHTML = `<div class=row><h2>${title}</h2>${btn(icon("x"), "modal.close()")}</div>${body}<p role=alert class=error></p>`;
+  modal.showModal();
+  icons();
+}
+function profile() {
+  show(
+    d.who + " · " + (d.who === "Mohith" ? "Admin" : "User"),
+    users
+      .map((u) =>
+        d.who === u || d.who === "Mohith"
+          ? `<form onsubmit="event.preventDefault();api('pin',{user:'${u}',pin:this.pin.value})">${field("New PIN for " + u, "pin", "", "password", 'maxlength=6 inputmode=numeric pattern="[0-9]{6}"')}<button>Change PIN</button></form>`
+          : "",
+      )
+      .join("") +
+      "<hr>" +
+      btn("Sign out", "api('logout')", "primary"),
+  );
+}
+const pages = ["Home", "Orders", "Planner", "Recipes", "Stock", "P&L", "Ask"],
+  symbols = [
+    "house",
+    "shopping-bag",
+    "calendar-days",
+    "book-open",
+    "boxes",
+    "chart-column",
+    "sparkles",
+  ];
+function go(p) {
+  page = p;
+  modal.close();
+  render();
+  window.scrollTo(0, 0);
+}
+function render() {
+  main.innerHTML = `<div class=shell><header><div class=logo>Biscuddle</div>${btn(icon("circle-user-round") + d.who, "profile()")}</header><nav>${pages.map((p, i) => btn(icon(symbols[i]) + p, `go(${i})`, page === i ? "active" : "")).join("")}</nav>${[home, orders, planner, recipes, stock, profit, assistant][page]()}</div>`;
+  icons();
+}
+const openOrders = () =>
+    d.orders.filter((o) => !["Cancelled", "Delivered"].includes(o.status)),
+  low = () => d.items.filter((t) => t.qty <= t.low),
+  askBox = () =>
+    `<form class=row onsubmit="event.preventDefault();ask(this.q.value)"><input name=q aria-label="Ask Biscuddle" required placeholder="Ask about your bakery…"><button class=active aria-label="Send">${icon("arrow-up")}</button></form>`;
+function home() {
+  let due = openOrders().filter((o) => o.date <= today());
+  return `<section class=hero><div class=row><div><div class=tag>${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</div><h1>Hello, ${d.who}!</h1><p>${due.length ? due.length + " orders due by today." : "No orders due today."}</p></div><img src=cookies.svg alt=""></div>${askBox()}</section><div class=grid>${[
+    [1, openOrders().length, "Open orders"],
+    [2, sum(due, "qty"), "Cookies due"],
+    [4, low().length, "Low stock"],
+    [5, money(stats(today().slice(0, 7)).net), "Profit this month"],
+  ]
+    .map(([p, n, t]) =>
+      btn(
+        icon(symbols[p]) + `<strong>${n}</strong>${t}`,
+        `filter='Open';date=today();month=date.slice(0,7);week=-1;go(${p})`,
+      ),
+    )
+    .join("")}</div>${heading("Up next", "orders", "New order")}${
+    list(
+      openOrders()
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(0, 4),
+    ) ||
+    empty(
+      "Start with ingredients in Stock, then create a recipe to book your first order.",
+    )
+  }`;
+}
+function heading(t, k, b) {
+  return `<div class=row><h2>${t}</h2>${btn(icon("plus") + b, `edit('${k}')`, "active")}</div>`;
+}
+function list(arr) {
+  return arr
+    .map((o) =>
+      line(
+        esc(o.name) +
+          `<small>${o.qty} × ${esc(o.cookie)} · ${label(o.date)}</small>`,
+        money(o.total) + `<small>${o.status}</small>`,
+        `detail(${d.orders.indexOf(o)})`,
+      ),
+    )
+    .join("");
+}
+function detail(i) {
+  let o = d.orders[i],
+    next = {
+      Booked: "Start baking & deduct stock",
+      Baking: "Mark ready",
+      Ready: "Mark delivered",
+    }[o.status];
+  show(
+    esc(o.name),
+    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `if(confirm('Cancel this order?'))api('advance',{i:${i},x:{cancel:true}})`) : ""}`,
+  );
+}
+function orders() {
+  return (
+    heading("Orders", "orders", "New order") +
+    "<div class=wrap>" +
+    ["Open", "Delivered", "Cancelled", "All"]
+      .map((t) =>
+        btn(t, `filter='${t}';render()`, t === filter ? "active" : ""),
+      )
+      .join("") +
+    "</div>" +
+    (list(
+      filter === "Open"
+        ? openOrders().sort((a, b) => a.date.localeCompare(b.date))
+        : d.orders
+            .filter((o) => filter === "All" || o.status === filter)
+            .reverse(),
+    ) || empty("No matching orders."))
+  );
+}
+function cost(r) {
+  return (
+    (r.extra +
+      r.parts.reduce(
+        (s, n, j) => s + (n * d.items[j].price) / d.items[j].pack,
+        0,
+      )) /
+    r.yield
+  );
+}
+function recipes() {
+  return (
+    heading("Recipes & pricing", "recipes", "Recipe") +
+    (d.recipes
+      .map((r, i) =>
+        line(
+          esc(r.name) +
+            `<small>${r.yield} per batch · ${money(cost(r))} each</small>`,
+          money(r.price) + "<small>Sale price</small>",
+          `edit('recipes',${i})`,
+        ),
+      )
+      .join("") ||
+      empty(
+        "Add a recipe to calculate a selling price from ingredient costs and your target margin.",
+      ))
+  );
+}
+function stock() {
+  return (
+    heading("Inventory", "items", "Ingredient") +
+    (d.items
+      .map((t, i) =>
+        line(
+          esc(t.name) +
+            `<small>${money(t.price)} / ${t.pack} ${t.unit}</small>`,
+          `${+t.qty.toFixed(3)} ${t.unit}<small>${t.qty <= t.low ? "Restock" : "In stock"}</small>`,
+          `edit('items',${i})`,
+        ),
+      )
+      .join("") ||
+      empty("Enter the pack size, purchase price and stock on hand."))
+  );
+}
+function edit(k, i) {
+  if (k === "orders" && !d.recipes.length)
+    return show("Add a recipe first", btn("Go to recipes", "go(3)", "primary"));
+  if (k === "recipes" && !d.items.length)
+    return show(
+      "Add ingredients first",
+      btn("Go to stock", "go(4)", "primary"),
+    );
+  let r = d[k][i] || {},
+    name = field(
+      k === "orders" ? "Customer & notes" : "Name",
+      "name",
+      r.name,
+      "text",
+      "maxlength=90",
+    ),
+    day = field(
+      k === "orders" ? "Due date" : "Date",
+      "date",
+      page === 2 ? date : today(),
+      "date",
+    );
+  let body =
+    k === "items"
+      ? name +
+        `<label>Unit<select name=unit>${(r.unit ? [r.unit] : ["g", "ml", "pcs"]).map((u) => `<option>${u}</option>`).join("")}</select></label>` +
+        field("Pack size", "pack", r.pack) +
+        field("Pack price (₹)", "price", r.price) +
+        field("Stock on hand", "qty", r.qty ?? 0) +
+        field("Low stock threshold", "low", r.low ?? 0)
+      : k === "recipes"
+        ? name +
+          field("Cookies per batch", "yield", r.yield ?? 12) +
+          "<h3>Ingredients per batch</h3>" +
+          d.items
+            .map((t, j) =>
+              field(t.name + " (" + t.unit + ")", "p" + j, r.parts?.[j] ?? 0),
+            )
+            .join("") +
+          field(
+            "Labour, packaging & other batch costs (₹)",
+            "extra",
+            r.extra ?? 0,
+          ) +
+          field("Target margin (%)", "margin", 40, "number", "max=99") +
+          "<div id=calc></div>" +
+          field("Selling price per cookie (₹)", "price", r.price)
+        : k === "orders"
+          ? name +
+            day +
+            `<label>Recipe<select name=recipe onchange="this.form.price.value=d.recipes[this.value].price">${d.recipes.map((t, j) => `<option value="${j}">${esc(t.name)}</option>`).join("")}</select></label>` +
+            field("Cookies", "qty", 1) +
+            field("Price per cookie (₹)", "price", d.recipes[0].price) +
+            "<div id=calc></div>"
+          : name +
+            day +
+            (k === "expenses" ? field("Expense (₹)", "amount") : "");
+  show(
+    {
+      items: "Ingredient",
+      recipes: "Recipe calculator",
+      orders: "New order",
+      expenses: "New expense",
+      tasks: "New task",
+    }[k],
+    `<form>${body}<button class=primary>Save</button></form>`,
+  );
+  if (k === "items" && r.name)
+    modal.insertAdjacentHTML(
+      "beforeend",
+      "<details><summary>Pack price history</summary>" +
+        d.history
+          .filter((h) => h.action === "items" && h.i === i)
+          .reverse()
+          .map(
+            (h) =>
+              "<p>" +
+              new Date(h.at).toLocaleString() +
+              " · " +
+              money(h.record.price) +
+              " / " +
+              h.record.pack +
+              " " +
+              r.unit +
+              "</p>",
+          )
+          .join("") +
+        "</details>",
+    );
+  let f = modal.querySelector("form"),
+    values = () => {
+      let x = Object.fromEntries(new FormData(f));
+      for (let key in x)
+        if (!["date", "name", "unit"].includes(key)) x[key] = +x[key];
+      if (k === "recipes") x.parts = d.items.map((_, j) => x["p" + j]);
+      return x;
+    };
+  f.oninput = () => {
+    let x = values(),
+      calc = f.querySelector("#calc");
+    if (k === "recipes") {
+      let c = cost(x),
+        target = Math.ceil(c / (1 - x.margin / 100));
+      calc.innerHTML =
+        x.yield && x.margin < 100
+          ? `<p>Batch ${money(c * x.yield)} · Each ${money(c)}</p>${btn("Use suggested price " + money(target), `this.form.price.value=${target};this.form.oninput()`)}<p>Actual margin ${x.price ? ((1 - c / x.price) * 100).toFixed(1) + "%" : "—"}</p>`
+          : "Check yield and margin";
+    }
+    if (k === "orders")
+      calc.innerHTML = `<p>Total ${money(x.qty * x.price)} · Cost ${money(x.qty * cost(d.recipes[x.recipe]))}</p>`;
+  };
+  f.onchange = f.oninput;
+  f.oninput();
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    if (k === "orders") filter = "Open";
+    api(k, { x: values(), i });
+  };
+}
+function bars(data, selected, fn) {
+  let max = Math.max(1, ...data.map((t) => Math.abs(t[1])));
+  return (
+    "<div class=chart>" +
+    data
+      .map(([t, n], i) =>
+        btn(
+          `${Number(n.toFixed(1))}<i class="${n < 0 ? "loss" : ""}" style="height:${3 + (85 * Math.abs(n)) / max}px"></i>${t}`,
+          fn(i),
+          i === selected ? "active" : "",
+        ),
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function planner() {
+  let index = (new Date(date + "T12:00").getDay() + 6) % 7,
+    days = Array.from({ length: 7 }, (_, i) => shift(date, i - index)),
+    daily = (s) => openOrders().filter((o) => o.date === s),
+    arr = daily(date);
+  return (
+    heading("Bake planner", "tasks", "Task") +
+    `<div class=row>${btn(icon("chevron-left"), "date=shift(date,-7);render()")}<input aria-label="Selected day" type=date value="${date}" onchange="if(this.value){date=this.value;render()}">${btn(icon("chevron-right"), "date=shift(date,7);render()")}</div><small>Cookies in open orders · ${label(days[0])} – ${label(days[6])}</small>` +
+    bars(
+      days.map((s, j) => [
+        ["M", "T", "W", "T", "F", "S", "S"][j] + " " + Number(s.slice(-2)),
+        sum(daily(s), "qty"),
+      ]),
+      index,
+      (j) => `date='${days[j]}';render()`,
+    ) +
+    heading(label(date), "orders", "Order") +
+    (list(arr) || empty("No open orders for this day.")) +
+    needs(arr) +
+    "<h3>Tasks</h3>" +
+    (d.tasks
+      .map((t, i) =>
+        t.date === date
+          ? line(
+              esc(t.name),
+              t.done ? "✓ Done" : "Mark done",
+              `api('toggle',{i:${i}})`,
+            )
+          : "",
+      )
+      .join("") || empty("No tasks scheduled."))
+  );
+}
+function demand(arr) {
+  return d.items.map((t, j) => ({
+    ...t,
+    need: arr
+      .filter((o) => o.status === "Booked")
+      .reduce((s, o) => s + (o.parts[j] || 0), 0),
+  }));
+}
+function needs(arr) {
+  let s = demand(arr)
+    .filter((t) => t.need)
+    .map(
+      (t) =>
+        `<p>${esc(t.name)} · ${+t.need.toFixed(3)} ${t.unit} ${t.need > t.qty ? " · Short by " + +(t.need - t.qty).toFixed(3) : ""}</p>`,
+    )
+    .join("");
+  return s ? "<div class=panel>Still to bake" + s + "</div>" : "";
+}
+function stats(prefix, w = -1) {
+  let match = (t) =>
+    t.date.startsWith(prefix) &&
+    (w < 0 || Math.floor((+t.date.slice(-2) - 1) / 7) === w);
+  let sales = d.orders.filter((o) => o.status === "Delivered" && match(o)),
+    expenses = d.expenses.filter(match),
+    revenue = sum(sales, "total"),
+    costs = sum(sales, "cost"),
+    spent = sum(expenses, "amount");
+  return {
+    sales,
+    expenses,
+    revenue,
+    costs,
+    spent,
+    net: revenue - costs - spent,
+  };
+}
+function profit() {
+  let s = stats(month, week),
+    days = new Date(+month.slice(0, 4), +month.slice(5), 0).getDate();
+  return (
+    heading("Profit & loss", "expenses", "Expense") +
+    `<input aria-label="Report month" type=month value="${month}" onchange="if(this.value){month=this.value;week=-1;render()}"><small>Net profit in ₹ by date range · Tap a bar to inspect</small>` +
+    bars(
+      Array.from({ length: Math.ceil(days / 7) }, (_, i) => [
+        1 + i * 7 + "–" + Math.min(days, i * 7 + 7),
+        stats(month, i).net,
+      ]),
+      week,
+      (i) => `week=week===${i}?-1:${i};render()`,
+    ) +
+    `<section class=panel><div class=row><strong>${money(s.net)} net</strong>${btn(week < 0 ? "Full month" : "Show full month", "week=-1;render()")}</div><details open><summary>Sales ${money(s.revenue)} · Cost ${money(s.costs)}</summary>${list(s.sales) || "<p>No delivered orders.</p>"}</details><details open><summary>Expenses ${money(s.spent)}</summary>${s.expenses.map((t) => `<p>${label(t.date)} · ${esc(t.name)} · ${money(t.amount)}</p>`).join("") || "<p>No expenses logged.</p>"}</details></section><small>Delivered orders count on their due date. Log only expenses outside recipe costs.</small>`
+  );
+}
+const prompts = [
+  "What needs restocking?",
+  "Orders tomorrow",
+  "Profit this month",
+  "Sales trend",
+  "Best sellers",
+];
+function assistant() {
+  return `<h1>Ask Biscuddle</h1><p>Answers from your bakery records</p><div class=wrap>${prompts.map((p, i) => btn(p, `ask(prompts[${i}])`)).join("")}</div><div class=chat>${chat.map(([q, a]) => `<div class="question panel">${esc(q)}</div><div class=panel>${esc(a)}</div>`).join("")}</div><div class=hero>${askBox()}</div>`;
+}
+async function ask(q) {
+  if (!q.trim()) return;
+  await api("read");
+  if (!d) return;
+  chat.push([q, answer(q.toLowerCase())]);
+  go(6);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+let topic = "";
+function answer(q) {
+  const now = today(),
+    current = now.slice(0, 7),
+    last = shift(current + "-01", -1).slice(0, 7),
+    range =
+      q.match(/[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?/)?.[0] ||
+      (q.includes("tomorrow")
+        ? shift(now, 1)
+        : q.includes("yesterday")
+          ? shift(now, -1)
+          : q.includes("today")
+            ? now
+            : q.includes("last month")
+              ? last
+              : q.includes("this month")
+                ? current
+                : "");
+  let found = (t) =>
+      (" " + q.replace(/[?!,]/g, " ") + " ").includes(
+        " " + t.name.toLowerCase() + " ",
+      ),
+    item = d.items.find(found),
+    recipe = d.recipes.find(found);
+  const unknown =
+    "I can’t verify that from these records. Try a suggested question, a recipe name, or a date like " +
+    now +
+    ".";
+  if (item && /history|changed|price trend/.test(q)) {
+    const changes = d.history.filter(
+      (h) => h.action === "items" && h.record.name === item.name,
+    );
+    return (
+      item.name +
+      " · recorded pack prices\n" +
+      changes
+        .map(
+          (h) =>
+            new Date(h.at).toLocaleDateString() +
+            " · " +
+            money(h.record.price) +
+            " / " +
+            h.record.pack +
+            " " +
+            item.unit,
+        )
+        .join("\n")
+    );
+  }
+  if (/this week|last week|next week/.test(q)) {
+    let start = shift(
+        now,
+        -((new Date().getDay() + 6) % 7) +
+          (q.includes("last week") ? -7 : q.includes("next week") ? 7 : 0),
+      ),
+      end = shift(start, 6);
+    let selected = (t) => t.date >= start && t.date <= end;
+    let orders = d.orders
+      .filter(selected)
+      .filter((o) => !recipe || o.recipe === d.recipes.indexOf(recipe));
+    let delivered = orders.filter((o) => o.status === "Delivered"),
+      pending = orders.filter((o) => openOrders().includes(o));
+    let sales = sum(delivered, "total"),
+      net =
+        sales -
+        sum(delivered, "cost") -
+        sum(d.expenses.filter(selected), "amount");
+    return (
+      start +
+      " – " +
+      end +
+      " · due dates\n" +
+      (recipe ? recipe.name + " · " : "") +
+      pending.length +
+      " open orders (" +
+      sum(pending, "qty") +
+      " cookies), " +
+      delivered.length +
+      " delivered. Sales " +
+      money(sales) +
+      (recipe ? "" : ", net " + money(net)) +
+      ".\n" +
+      pending.map((o) => o.date + " · " + o.qty + " × " + o.cookie).join("\n")
+    );
+  }
+  if (
+    /next month|year|week|forecast|predict|january|february|march|april|may |june|july|august|september|october|november|december/.test(
+      q,
+    )
+  )
+    return unknown;
+  if (
+    range &&
+    /^(and |what about |how about )?(today|tomorrow|yesterday|this month|last month|[0-9-]+)[? ]*$/.test(
+      q,
+    ) &&
+    !/order|profit|sales|revenue|cost|expense|bestseller|best seller|bake/.test(
+      q,
+    ) &&
+    topic
+  )
+    q += " " + topic;
+  if (/trend|compare|pattern/.test(q)) {
+    if (recipe || item) return unknown;
+
+    let a = stats(current),
+      b = stats(last);
+    if (!a.sales.length || !b.sales.length)
+      return (
+        "I need delivered orders in both " +
+        last +
+        " and " +
+        current +
+        " to compare sales."
+      );
+    return (
+      "Delivered sales by due date\n" +
+      last +
+      " · " +
+      money(b.revenue) +
+      "\n" +
+      current +
+      " · " +
+      money(a.revenue) +
+      "\nNet profit changed by " +
+      money(a.net - b.net) +
+      ". " +
+      (a.revenue > b.revenue && a.net < b.net
+        ? "Sales rose while profit fell. Review batch costs and extra expenses."
+        : "Check the weekly bars in P&L for the busiest periods.")
+    );
+  }
+  if (
+    !range &&
+    (item || /stock|inventory|ingredients|buy|running low/.test(q)) &&
+    !recipe
+  ) {
+    let arr = demand(d.orders).filter((t) =>
+      item
+        ? t.name === item.name
+        : /restock|low|buy/.test(q)
+          ? t.qty <= t.low || t.need > t.qty
+          : true,
+    );
+    return (
+      arr
+        .map(
+          (t) =>
+            t.name +
+            " · " +
+            +t.qty.toFixed(3) +
+            " " +
+            t.unit +
+            " on hand, " +
+            +t.need.toFixed(3) +
+            " booked." +
+            (t.qty <= t.low || t.need > t.qty
+              ? " Reorder " +
+                Math.max(1, Math.ceil((t.need + t.low - t.qty) / t.pack)) +
+                " pack(s) to cover orders and your threshold."
+              : ""),
+        )
+        .join("\n") ||
+      (d.items.length ? "No recorded shortages." : "No ingredients recorded.")
+    );
+  }
+  let s = stats(range),
+    title = (range || "All dates") + " · by due date\n";
+  if (/best|popular|top seller/.test(q)) {
+    topic = "best sellers";
+    let counts = new Map();
+    for (let o of s.sales)
+      counts.set(o.cookie, (counts.get(o.cookie) || 0) + o.qty);
+    return (
+      title +
+      ([...counts]
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => k + " · " + v + " delivered")
+        .join("\n") || "No delivered cookies recorded.")
+    );
+  }
+  if (/task|schedule|plan/.test(q)) {
+    let tasks = d.tasks.filter((t) => t.date.startsWith(range) && !t.done),
+      orders = openOrders().filter((o) => o.date.startsWith(range));
+    return (
+      title +
+      tasks.length +
+      " pending tasks, " +
+      sum(orders, "qty") +
+      " cookies in open orders.\n" +
+      tasks.map((t) => t.date + " · " + t.name).join("\n")
+    );
+  }
+  if (/order|bake|due/.test(q)) {
+    topic = "orders";
+    let a = d.orders.filter(
+      (o) =>
+        o.date.startsWith(range) &&
+        (!recipe || o.recipe === d.recipes.indexOf(recipe)) &&
+        (/delivered/.test(q)
+          ? o.status === "Delivered"
+          : /open|pending|bake|due/.test(q)
+            ? openOrders().includes(o)
+            : true),
+    );
+    return (
+      title +
+      a.length +
+      " orders\n" +
+      a
+        .map(
+          (o) =>
+            o.date +
+            " · " +
+            o.name +
+            " · " +
+            o.qty +
+            " × " +
+            o.cookie +
+            " · " +
+            o.status,
+        )
+        .join("\n")
+    );
+  }
+  if (recipe && /sales|profit|revenue|sold|earn/.test(q)) {
+    let a = s.sales.filter((o) => o.recipe === d.recipes.indexOf(recipe));
+    return (
+      title +
+      recipe.name +
+      " · " +
+      sum(a, "qty") +
+      " delivered, sales " +
+      money(sum(a, "total")) +
+      ", contribution before shared expenses " +
+      money(sum(a, "total") - sum(a, "cost")) +
+      "."
+    );
+  }
+  if (recipe && !range) {
+    let c = cost(recipe);
+    return (
+      recipe.name +
+      " · " +
+      money(c) +
+      " per cookie, selling for " +
+      money(recipe.price) +
+      ". " +
+      (c >= recipe.price
+        ? "Review pricing before booking more orders."
+        : "Contribution " + money(recipe.price - c) + " each.") +
+      "\n" +
+      recipe.parts
+        .map((v, j) =>
+          v ? d.items[j].name + " · " + v + " " + d.items[j].unit : "",
+        )
+        .filter(Boolean)
+        .join("\n")
+    );
+  }
+  if (/profit|loss|revenue|sales|expenses|earn|margin/.test(q) && !recipe) {
+    topic = "profit";
+    return (
+      title +
+      (!s.sales.length && !s.expenses.length
+        ? "No delivered orders or expenses recorded."
+        : "Sales " +
+          money(s.revenue) +
+          " − recipe costs " +
+          money(s.costs) +
+          " − expenses " +
+          money(s.spent) +
+          " = " +
+          money(s.net) +
+          " net." +
+          (s.net < 0 ? " Check the largest costs in P&L." : ""))
+    );
+  }
+  return unknown;
+}
+api("read");

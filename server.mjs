@@ -1,0 +1,257 @@
+import express from "express";
+import pg from "pg";
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+const app = express(),
+  env = process.env,
+  users = ["Prathiksha", "Mohith"],
+  tokens = new Map(),
+  tries = {};
+if (env.RENDER && !env.DATABASE_URL) throw Error("Database required");
+const pool = env.DATABASE_URL
+    ? new pg.Pool({ connectionString: env.DATABASE_URL })
+    : null,
+  db = pool ? null : new DatabaseSync(env.DB_FILE || "bakery.sqlite");
+async function sql(q, ...args) {
+  if (pool) return (await pool.query(q, args)).rows;
+  return db.prepare(q.replace(/\$\d/g, "?")).all(...args);
+}
+await sql(
+  "CREATE TABLE IF NOT EXISTS bakery(id integer primary key, data text, version integer)",
+);
+const get = async () => (await sql("SELECT * FROM bakery WHERE id=1"))[0];
+if (!(await get())) {
+  let accounts = {};
+  for (let u of users) {
+    let pin = env[u.toUpperCase() + "_PIN"],
+      salt = randomBytes(16).toString("hex");
+    if (!/^\d{6}$/.test(pin)) throw Error("Set both six-digit PIN variables");
+    accounts[u] = { salt, hash: scryptSync(pin, salt, 32).toString("hex") };
+  }
+  await sql(
+    "INSERT INTO bakery VALUES(1,$1,0)",
+    JSON.stringify({
+      accounts,
+      items: [],
+      recipes: [],
+      orders: [],
+      expenses: [],
+      tasks: [],
+      history: [],
+    }),
+  );
+}
+app.use(express.json(), express.static("public"));
+for (let font of ["nunito", "fraunces"])
+  app.use(
+    "/" + font,
+    express.static("node_modules/@fontsource/" + font + "/files"),
+  );
+app.use("/icons", express.static("node_modules/lucide/dist/umd"));
+function check(ok, msg = "Check the values entered") {
+  if (!ok) throw Error(msg);
+}
+function number(v, min = 0) {
+  check(Number.isFinite(v) && v >= min && v <= 1e8);
+  return v;
+}
+app.post("/api", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    check(req.is("application/json"));
+    const { action, user, pin, version, x = {}, i } = req.body,
+      row = await get(),
+      d = JSON.parse(row.data),
+      { accounts, items, recipes, orders } = d;
+    let token = req.headers.cookie?.match(/(?:^|; )sid=([a-f0-9]+)/)?.[1],
+      session = tokens.get(token);
+    if (action === "logout") {
+      tokens.delete(token);
+      return res.json({});
+    }
+    if (action === "login") {
+      check(users.includes(user));
+      let a = accounts[user],
+        attempts = (tries[user] = (tries[user] || []).filter(
+          (t) => Date.now() - t < 900000,
+        ));
+      check(attempts.length < 5, "Too many attempts. Try again in 15 minutes.");
+      attempts.push(Date.now());
+      check(
+        typeof pin === "string" &&
+          /^\d{6}$/.test(pin) &&
+          timingSafeEqual(
+            scryptSync(pin, a.salt, 32),
+            Buffer.from(a.hash, "hex"),
+          ),
+        "Incorrect PIN",
+      );
+      tries[user] = [];
+      token = randomBytes(32).toString("hex");
+      tokens.set(token, (session = { user, until: Date.now() + 43200000 }));
+      res.cookie("sid", token, {
+        sameSite: "strict",
+        httpOnly: true,
+        secure: !!env.RENDER || req.headers["x-forwarded-proto"] === "https",
+      });
+    }
+    if (!session || session.until < Date.now())
+      return res.status(401).json({ error: "Sign in again" });
+    let who = session.user;
+    if (!["login", "read"].includes(action)) {
+      const stale = "Records changed. Reload before saving.";
+      check(version === row.version, stale);
+      check(i === undefined || (Number.isInteger(i) && i >= 0));
+      const name = () => {
+        check(
+          typeof x.name === "string" && x.name.trim() && x.name.length <= 90,
+        );
+        return x.name.trim();
+      };
+      const date = () => {
+        check(
+          /^\d{4}-\d\d-\d\d$/.test(x.date) &&
+            new Date(x.date).toISOString().startsWith(x.date),
+        );
+        return x.date;
+      };
+      const save = (arr, obj) => {
+        check(i === undefined || arr[i]);
+        check(
+          !arr.some(
+            (r, j) =>
+              i !== j && r.name.toLowerCase() === obj.name.toLowerCase(),
+          ),
+          "Name already exists",
+        );
+        arr[i ?? arr.length] = obj;
+      };
+      switch (action) {
+        case "pin": {
+          check(
+            users.includes(user) &&
+              (who === user || who === "Mohith") &&
+              typeof pin === "string" &&
+              /^\d{6}$/.test(pin),
+          );
+          let a = accounts[user];
+          a.hash = scryptSync(pin, a.salt, 32).toString("hex");
+          for (let [k, v] of tokens)
+            if (v.user === user && k !== token) tokens.delete(k);
+          break;
+        }
+        case "items":
+          check(
+            ["g", "ml", "pcs"].includes(x.unit) &&
+              (!items[i] || items[i].unit === x.unit),
+          );
+          save(items, {
+            name: name(),
+            unit: x.unit,
+            qty: number(x.qty),
+            low: number(x.low),
+            pack: number(x.pack, 0.001),
+            price: number(x.price),
+          });
+          break;
+        case "recipes":
+          check(
+            Array.isArray(x.parts) &&
+              x.parts.length === items.length &&
+              x.parts.some((n) => n > 0) &&
+              Number.isInteger(x.yield),
+            "Include ingredients and a whole batch yield",
+          );
+          save(recipes, {
+            name: name(),
+            yield: number(x.yield, 1),
+            extra: number(x.extra),
+            parts: x.parts.map((n) => number(n)),
+            price: number(x.price),
+          });
+          break;
+        case "orders": {
+          let r = recipes[x.recipe];
+          check(Number.isInteger(x.recipe) && r && Number.isInteger(x.qty));
+          let qty = number(x.qty, 1),
+            parts = r.parts.map((n) => (n * qty) / r.yield);
+          let cost = parts.reduce(
+            (s, n, j) => s + (n * items[j].price) / items[j].pack,
+            (r.extra * qty) / r.yield,
+          );
+          orders.push({
+            date: date(),
+            name: name(),
+            cookie: r.name,
+            recipe: x.recipe,
+            qty,
+            parts,
+            cost: +cost.toFixed(2),
+            total: +(number(x.price) * qty).toFixed(2),
+            status: "Booked",
+          });
+          break;
+        }
+        case "advance": {
+          let o = orders[i];
+          check(["Booked", "Baking", "Ready"].includes(o.status));
+          if (x.cancel) {
+            check(o.status === "Booked");
+            o.status = "Cancelled";
+            break;
+          }
+          if (o.status === "Booked")
+            o.parts.forEach((n, j) => {
+              let t = items[j];
+              check(t.qty + 1e-8 >= n, "Restock " + t.name + " before baking");
+              t.qty = Math.max(0, t.qty - n);
+            });
+          o.status = { Booked: "Baking", Baking: "Ready", Ready: "Delivered" }[
+            o.status
+          ];
+          break;
+        }
+        case "expenses":
+          d.expenses.push({
+            date: date(),
+            name: name(),
+            amount: number(x.amount, 0.01),
+          });
+          break;
+        case "tasks":
+          d.tasks.push({ date: date(), name: name(), done: false });
+          break;
+        case "toggle":
+          d.tasks[i].done = !d.tasks[i].done;
+          break;
+        default:
+          check(false);
+      }
+      d.history.push({
+        at: new Date(),
+        who,
+        action,
+        i: i ?? d[action]?.length - 1,
+        record: d[action]?.[i ?? d[action].length - 1],
+      });
+      check(
+        (
+          await sql(
+            "UPDATE bakery SET data=$1,version=version+1 WHERE id=1 AND version=$2 RETURNING version",
+            JSON.stringify(d),
+            version,
+          )
+        ).length,
+        stale,
+      );
+      row.version++;
+    }
+    delete d.accounts;
+    res.json({ ...d, version: row.version, who });
+  } catch (e) {
+    res
+      .status(400)
+      .json({ error: e.code ? "Unable to save. Check your data." : e.message });
+  }
+});
+app.listen(env.PORT || 3000, "0.0.0.0");
