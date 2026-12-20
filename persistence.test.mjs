@@ -125,6 +125,21 @@ try {
   const again = await call("items", { i: 1, x: { ...p, equivalent: 1.25 } });
   assert.equal(again.orders[1].units[1], "g");
   assert.equal(again.orders[1].parts[1], 4);
+  const box = {
+    name: "Box sale",
+    recipe: 0,
+    boxes: 3,
+    perBox: 4,
+    boxPrice: 39.5,
+    date,
+  };
+  await call("orders", { x: { ...box, perBox: 0 } }, 400);
+  await call("orders", { x: { ...box, boxes: 1.5 } }, 400);
+  const sale = (await call("orders", { x: box })).orders[2];
+  assert.equal(sale.qty, 12);
+  assert.equal(sale.total, 118.5);
+  assert.equal(sale.parts[0], 24);
+  assert.equal((await call("advance", { i: 2, x: {} })).items[0].qty, 36);
   await call("expenses", { x: { name: "Delivery", amount: 10, date } });
   await call("tasks", { x: { name: "Clean", date } });
   const saved = await call("chat", {

@@ -222,9 +222,18 @@ try {
   await fill("name", "Range test");
   await fill("qty", 10);
   await p.getByText("Total ₹470 · Cost ₹278").waitFor();
+  await click("Boxes");
+  await fill("boxes", 2);
+  await fill("perBox", 5);
+  assert.equal(await p.locator("[name=boxPrice]").inputValue(), "235");
+  await fill("boxPrice", 220);
+  await click("Cookies");
+  await p.getByText("Total ₹470 · Cost ₹278").waitFor();
+  await click("Boxes");
+  await p.getByText("Total ₹440 · Cost ₹278").waitFor();
   await save();
   await p.getByRole("button", { name: /Range test/ }).click();
-  await p.getByText("Sale ₹470 · Cost ₹278", { exact: false }).last().waitFor();
+  await p.getByText("Sale ₹440 · Cost ₹278", { exact: false }).last().waitFor();
   await p.keyboard.press("Escape");
   await click("Stock");
   await p

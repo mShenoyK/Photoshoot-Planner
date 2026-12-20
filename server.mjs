@@ -435,13 +435,21 @@ app.post("/api", async (req, res) => {
           break;
         case "orders": {
           let r = recipes[x.recipe];
-          check(Number.isInteger(x.recipe) && r && Number.isInteger(x.qty));
+          check(Number.isInteger(x.recipe) && r);
+          const boxed = Object.hasOwn(x, "boxes");
+          const whole = (v) => {
+            check(Number.isInteger(v), "Enter whole quantities.");
+            return number(v, 1);
+          };
+          const boxes = boxed ? whole(x.boxes) : 0,
+            perBox = boxed ? whole(x.perBox) : 1;
+          const rate = number(boxed ? x.boxPrice : x.price);
+          const qty = boxed ? whole(boxes * perBox) : whole(x.qty);
           check(
             !Pricing.pending(r, items),
             "Complete the missing ingredient prices in Inventory first.",
           );
-          let qty = number(x.qty, 1),
-            parts = r.parts.map((n) => (n * qty) / r.yield);
+          const parts = r.parts.map((n) => (n * qty) / r.yield);
           let cost = parts.reduce(
             (s, n, j) => s + (n * items[j].price) / items[j].pack,
             (r.extra * qty) / r.yield,
@@ -451,11 +459,12 @@ app.post("/api", async (req, res) => {
             name: name(),
             cookie: r.name,
             recipe: x.recipe,
-            price: number(x.price),
+            ...(boxed ? { boxes, perBox, boxPrice: rate } : {}),
+            price: rate / perBox,
             qty,
             parts,
             cost: +cost.toFixed(2),
-            total: +(number(x.price) * qty).toFixed(2),
+            total: +(rate * (boxed ? boxes : qty)).toFixed(2),
             status: "Booked",
           });
           break;

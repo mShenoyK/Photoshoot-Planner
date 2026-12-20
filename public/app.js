@@ -260,12 +260,21 @@ function home() {
 function heading(t, k, b) {
   return `<div class="row sectionTitle"><h2>${t}</h2>${btn(icon("plus") + b, `edit('${k}')`, "active")}</div>`;
 }
+function boxLabel(o) {
+  return o.boxes
+    ? o.boxes +
+        (o.boxes === 1 ? " box" : " boxes") +
+        " × " +
+        o.perBox +
+        " cookies"
+    : "";
+}
 function list(arr) {
   return arr
     .map((o) =>
       line(
         esc(o.name) +
-          `<small>${o.qty} × ${esc(o.cookie)} · ${label(o.date)}</small>`,
+          `<small>${o.qty} × ${esc(o.cookie)} · ${label(o.date)}</small>${o.boxes ? "<small>" + boxLabel(o) + "</small>" : ""}`,
         money(o.total) + `<small>${o.status}</small>`,
         `detail(${d.orders.indexOf(o)})`,
       ),
@@ -281,7 +290,7 @@ function detail(i) {
     }[o.status];
   show(
     esc(o.name),
-    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${o.units?.[j] ?? d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
+    `<p>${o.date} · ${o.status}</p><h3>${o.qty} × ${esc(o.cookie)}</h3><p>${o.boxes ? boxLabel(o) + " · " + money(o.boxPrice) + " per box" : money(o.price) + " per cookie"}</p>Sale ${money(o.total)} · Cost ${money(o.cost)}<p>Contribution ${money(o.total - o.cost)}</p>${o.parts.map((n, j) => (n ? `<p>${esc(d.items[j].name)} · ${+n.toFixed(3)} ${o.units?.[j] ?? d.items[j].unit}</p>` : "")).join("")}${next ? btn(next, `api('advance',{i:${i}})`, "primary") : ""}${o.status === "Booked" ? btn("Cancel order", `cancelOrder(${i})`) : ""}`,
   );
 }
 function orders() {
@@ -376,9 +385,16 @@ function edit(k, i) {
           ready.map(({ r, i }) => [i, r.name]),
           ready[0].i,
         ) +
+        '<div class="pair" role="group" aria-label="Sell by"><button type=button class=active aria-pressed=true id=pieces>Cookies</button><button type=button aria-pressed=false id=boxed>Boxes</button></div><br>' +
+        "<div id=pieceFields><div class=pair>" +
         field("Cookies", "qty", 1) +
         field("Price per cookie (₹)", "price", ready[0].r.price) +
-        "<div id=calc></div>"
+        "</div></div><div id=boxFields hidden><div class=pair>" +
+        field("Number of boxes", "boxes", 1) +
+        field("Cookies per box", "perBox", "") +
+        "</div>" +
+        field("Price per box (₹)", "boxPrice", "") +
+        "</div><div id=calc aria-live=polite></div>"
       : name + day + (k === "expenses" ? field("Expense (₹)", "amount") : "");
   show(
     {
@@ -398,13 +414,79 @@ function edit(k, i) {
 
       return x;
     };
-  if (k === "orders")
-    f.recipe.onchange = () => (f.price.value = d.recipes[f.recipe.value].price);
+  if (k === "orders") {
+    let custom = false;
+    const suggest = () => {
+      if (!custom)
+        f.boxPrice.value =
+          +f.perBox.value > 0
+            ? +(+f.perBox.value * +f.price.value).toFixed(2)
+            : "";
+    };
+    f.recipe.onchange = () => {
+      f.price.value = d.recipes[f.recipe.value].price;
+      custom = false;
+      suggest();
+    };
+    f.price.oninput = () => {
+      custom = false;
+      suggest();
+    };
+    f.perBox.oninput = suggest;
+    f.boxPrice.oninput = () => {
+      custom = f.boxPrice.value !== "";
+    };
+    for (const input of [f.qty, f.boxes, f.perBox]) {
+      input.min = 1;
+      input.step = 1;
+      input.inputMode = "numeric";
+    }
+    const mode = (boxed) => {
+      for (const [id, fields, selected] of [
+        ["pieces", "pieceFields", !boxed],
+        ["boxed", "boxFields", boxed],
+      ]) {
+        const button = f.querySelector("#" + id),
+          section = f.querySelector("#" + fields);
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+        section.hidden = !selected;
+        section
+          .querySelectorAll("input")
+          .forEach((input) => (input.disabled = !selected));
+      }
+      f.oninput?.();
+    };
+    f.querySelector("#pieces").onclick = () => mode(false);
+    f.querySelector("#boxed").onclick = () => mode(true);
+    mode(false);
+  }
   f.oninput = () => {
-    let x = values(),
-      calc = f.querySelector("#calc");
-    if (k === "orders")
-      calc.innerHTML = `<p>Total ${money(x.qty * x.price)} · Cost ${money(x.qty * cost(d.recipes[x.recipe]))}</p>`;
+    if (k !== "orders") return;
+    const x = values(),
+      calc = f.querySelector("#calc"),
+      boxed = "boxes" in x;
+    const qty = boxed ? x.boxes * x.perBox : x.qty,
+      total = boxed ? x.boxes * x.boxPrice : x.qty * x.price;
+    if (
+      !(qty > 0) ||
+      !Number.isInteger(qty) ||
+      (boxed && (!Number.isInteger(x.boxes) || !Number.isInteger(x.perBox)))
+    ) {
+      calc.textContent = boxed
+        ? "Enter whole boxes and cookies per box."
+        : "Enter a whole number of cookies.";
+      return;
+    }
+    calc.innerHTML =
+      (boxed
+        ? "<small>" +
+          qty +
+          " cookies · " +
+          money(x.boxPrice / x.perBox) +
+          " per cookie</small>"
+        : "") +
+      `<p>Total ${money(total)} · Cost ${money(qty * cost(d.recipes[x.recipe]))}</p>`;
   };
   f.onchange = f.oninput;
   f.oninput();
