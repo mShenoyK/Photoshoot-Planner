@@ -29,6 +29,7 @@ function show(title, body) {
   icons();
 }
 function closeSheet(back = true) {
+  Pickers.dismiss();
   if (!modal.open) return;
   modal.close();
   modal.replaceChildren();
@@ -44,6 +45,7 @@ function closeSheet(back = true) {
     });
 }
 function dismissSheet() {
+  if (Pickers.dismiss()) return;
   if (saving) return;
   if (modal.querySelector(".decision")) return resumeForm();
   if (!dirty) return closeSheet();
@@ -167,6 +169,10 @@ function initMobile() {
   });
   history.replaceState({ page: 0 }, "");
   addEventListener("popstate", (e) => {
+    if (Pickers.dismiss()) {
+      history.pushState(modal.open ? { sheet: true, page } : { page }, "");
+      return;
+    }
     if (modal.open) {
       if (dirty || saving || modal.classList.contains("deciding")) {
         history.pushState({ sheet: true, page }, "");

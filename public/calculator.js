@@ -9,10 +9,7 @@ const unitOptions = (u, base, pack = false) =>
         (!base || baseUnit(k) === base) &&
         (!pack || !["tsp", "tbsp", "mg"].includes(k)),
     )
-    .map(
-      (k) => "<option " + (k === u ? "selected" : "") + ">" + k + "</option>",
-    )
-    .join("");
+    .map((k) => [k, k]);
 function stock() {
   const recipe = d.recipes[selectedRecipe];
   const rows = d.items
@@ -52,20 +49,12 @@ function stock() {
     .join("");
   return (
     heading("Inventory", "items", "Ingredient") +
-    '<label>Ingredients by recipe<select name="stockRecipe" onchange="selectedRecipe=Number(this.value);render()"><option value="-1">All ingredients</option>' +
-    d.recipes
-      .map(
-        (r, i) =>
-          '<option value="' +
-          i +
-          '" ' +
-          (i === selectedRecipe ? "selected" : "") +
-          ">" +
-          esc(r.name) +
-          "</option>",
-      )
-      .join("") +
-    "</select></label>" +
+    Pickers.picker(
+      "Ingredients by recipe",
+      "stockRecipe",
+      [[-1, "All ingredients"], ...d.recipes.map((r, i) => [i, r.name])],
+      selectedRecipe,
+    ) +
     (recipe
       ? '<div class="row note"><span>' +
         (Pricing.pending(recipe, d.items)
@@ -86,9 +75,8 @@ function ingredient(i) {
     "Ingredient",
     "<form>" +
       field("Name", "name", r.name, "text", "maxlength=90") +
-      "<label>Unit<select name=unit>" +
-      unitOptions(unit, r.unit, true) +
-      "</select></label><small>Pack size, stock and threshold use this unit.</small><div class=pair>" +
+      Pickers.picker("Unit", "unit", unitOptions(unit, r.unit, true), unit) +
+      "<small>Pack size, stock and threshold use this unit.</small><div class=pair>" +
       field(
         "Pack size",
         "pack",
@@ -163,11 +151,7 @@ function formula(i) {
       "<div class=pair>" +
       field("Cookies per batch", "yield", r.yield ?? 12) +
       field("Baked weight each (g)", "weight", v.weight) +
-      "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><datalist id=pantry>" +
-      d.items
-        .map((t) => '<option value="' + esc(t.name) + '"></option>')
-        .join("") +
-      "</datalist><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml. Weigh dry goods in grams.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
+      "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml. Weigh dry goods in grams.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
       group(
         "Effort & packaging",
         pair(
@@ -217,20 +201,19 @@ function formula(i) {
     const row = document.createElement("div");
     row.className = "ingredient";
     row.innerHTML =
-      '<div class=row><input aria-label="Ingredient name" placeholder="Ingredient name" list=pantry maxlength=90 required value="' +
+      '<div class=row><input aria-label="Ingredient name" placeholder="Ingredient name" maxlength=90 required value="' +
       esc(name) +
       '"><button type=button aria-label="Remove ingredient">×</button></div><div class=pair>' +
       field("Quantity", "p" + seq++, amount) +
-      "<label>Measure<select>" +
-      unitOptions(unit) +
-      "</select></label></div><small></small>";
+      Pickers.picker("Measure", "", unitOptions(unit), unit) +
+      "</div><small></small>";
     const input = row.querySelector("input"),
-      select = row.querySelector("select");
+      select = row.querySelector(".pick");
     function match() {
       const t = d.items.find(
         (t) => t.name.toLowerCase() === input.value.trim().toLowerCase(),
       );
-      select.innerHTML = unitOptions(select.value, t?.unit);
+      Pickers.choices(select, unitOptions(null, t?.unit));
     }
     match();
     input.oninput = match;
@@ -239,6 +222,7 @@ function formula(i) {
       row.remove();
       update();
     };
+    Pickers.pantry(input);
     rows.append(row);
   }
   r.parts?.forEach((n, j) => {
@@ -268,7 +252,7 @@ function formula(i) {
     for (const row of rows.children) {
       const [input, num] = row.querySelectorAll("input"),
         name = input.value.trim(),
-        unit = row.querySelector("select").value,
+        unit = row.querySelector(".picker input").value,
         amount = +num.value,
         key = name.toLowerCase();
       const t = d.items.find((t) => t.name.toLowerCase() === key),

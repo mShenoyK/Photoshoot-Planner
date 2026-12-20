@@ -211,7 +211,13 @@ function go(p) {
   window.scrollTo(0, 0);
 }
 function render() {
+  Pickers.dismiss();
   main.innerHTML = `<div class=shell><header><div class=logo>Biscuddle</div>${btn(icon("circle-user-round") + d.who, "profile()")}</header><nav>${pages.map((p, i) => btn(icon(symbols[i]) + p, `go(${i})`, page === i ? "active" : "")).join("")}</nav>${[home, orders, planner, recipes, stock, profit, assistant][page]()}</div>`;
+  if (page === 4)
+    main.querySelector("[name=stockRecipe]").onchange = (e) => {
+      selectedRecipe = Number(e.target.value);
+      render();
+    };
   main.querySelector("nav .active")?.setAttribute("aria-current", "page");
   if (page === 2) {
     const prev = main.querySelector('[data-lucide="chevron-left"]');
@@ -361,7 +367,12 @@ function edit(k, i) {
     k === "orders"
       ? name +
         day +
-        `<label>Recipe<select name=recipe onchange="this.form.price.value=d.recipes[this.value].price">${ready.map(({ r: t, i: j }) => `<option value="${j}">${esc(t.name)}</option>`).join("")}</select></label>` +
+        Pickers.picker(
+          "Recipe",
+          "recipe",
+          ready.map(({ r, i }) => [i, r.name]),
+          ready[0].i,
+        ) +
         field("Cookies", "qty", 1) +
         field("Price per cookie (₹)", "price", ready[0].r.price) +
         "<div id=calc></div>"
@@ -384,6 +395,8 @@ function edit(k, i) {
 
       return x;
     };
+  if (k === "orders")
+    f.recipe.onchange = () => (f.price.value = d.recipes[f.recipe.value].price);
   f.oninput = () => {
     let x = values(),
       calc = f.querySelector("#calc");

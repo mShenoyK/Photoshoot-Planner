@@ -20,7 +20,7 @@ try {
     args: ["--no-sandbox"],
   });
   const p = await browser.newPage({ viewport: { width: 375, height: 812 } });
-  p.setDefaultTimeout(6000);
+  p.setDefaultTimeout(20000);
   p.on("pageerror", (e) => console.error(e));
   const click = (name) => p.getByRole("button", { name, exact: true }).click(),
     fill = (key, value) =>
@@ -29,7 +29,7 @@ try {
       await click("Save");
       await p.waitForSelector("dialog", { state: "hidden" });
     };
-  for (let n = 0; n < 60; n++) {
+  for (let n = 0; n < 250; n++) {
     try {
       if ((await fetch("http://127.0.0.1:3211/healthz")).ok) break;
     } catch {}
@@ -64,7 +64,9 @@ try {
   await click("Recipes");
   await click("Recipe");
   await fill("name", "Choco");
-  await p.getByLabel("Ingredient name").fill("Flour");
+  await p.getByLabel("Ingredient name").fill("Flo");
+  await p.getByRole("option", { name: "Flour", exact: true }).click();
+  assert.equal(await p.getByLabel("Ingredient name").inputValue(), "Flour");
   await fill("p0", 120);
   await fill("price", 10);
   await save();
@@ -121,7 +123,8 @@ try {
   await fill("p0", 250);
   await click("+ Add ingredient");
   await p.getByLabel("Ingredient name").last().fill("Vanilla");
-  await p.getByLabel("Measure").last().selectOption("tsp");
+  await p.getByRole("button", { name: "Measure", exact: true }).last().click();
+  await p.getByRole("option", { name: "tsp", exact: true }).click();
   await fill("p1", 2);
   await p.screenshot({ path: "../recipe.png" });
   for (const group of [
@@ -153,7 +156,8 @@ try {
     ["Vanilla", "ml", 100, 200],
   ]) {
     await p.getByRole("button", { name: new RegExp(name) }).click();
-    await p.locator("select[name=unit]").selectOption(unit);
+    await p.getByRole("button", { name: "Unit", exact: true }).last().click();
+    await p.getByRole("option", { name: unit, exact: true }).click();
     await fill("pack", pack);
     await fill("price", price);
     await fill("qty", pack);
@@ -169,7 +173,8 @@ try {
   await save();
   await click("Orders");
   await click("New order");
-  await p.locator("select[name=recipe]").selectOption("1");
+  await p.getByRole("button", { name: "Recipe", exact: true }).last().click();
+  await p.getByRole("option", { name: "Butter cookies", exact: true }).click();
   await fill("name", "Range test");
   await fill("qty", 10);
   await p.getByText("Total ₹470 · Cost ₹278").waitFor();
@@ -178,7 +183,11 @@ try {
   await p.getByText("Sale ₹470 · Cost ₹278", { exact: false }).last().waitFor();
   await p.keyboard.press("Escape");
   await click("Stock");
-  await p.locator("select[name=stockRecipe]").selectOption("0");
+  await p
+    .getByRole("button", { name: "Ingredients by recipe", exact: true })
+    .last()
+    .click();
+  await p.getByRole("option", { name: "Choco", exact: true }).click();
   assert.equal(await p.locator(".line").count(), 1);
   await click("Home");
   for (const width of [320, 375, 768, 1280]) {

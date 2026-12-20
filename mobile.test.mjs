@@ -25,9 +25,9 @@ try {
     hasTouch: true,
     reducedMotion: "reduce",
   });
-  p.setDefaultTimeout(10000);
+  p.setDefaultTimeout(20000);
   const url = "http://127.0.0.1:3248";
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 250; i++) {
     try {
       if ((await fetch(url + "/healthz")).ok) break;
     } catch {}
@@ -60,6 +60,44 @@ try {
     assert.equal(box.width, p.viewportSize().width);
     assert(await sheet.evaluate((s) => s.scrollWidth <= s.clientWidth));
   }
+  p.on("pageerror", (err) => console.error(err));
+  for (const width of [390, 1024]) {
+    await p.setViewportSize({ width, height: 844 });
+    await tap("Stock");
+    await tap("Ingredient");
+    const trigger = p.getByRole("button", { name: "Unit", exact: true });
+    const button = await trigger.boundingBox();
+    const icon = await trigger.locator("svg").boundingBox();
+    assert(Math.abs(button.x + button.width - icon.x - icon.width - 15) < 1);
+    assert(
+      Math.abs(button.y + button.height / 2 - icon.y - icon.height / 2) < 1,
+    );
+    await trigger.tap();
+    const kg = p.getByRole("option", { name: "kg", exact: true });
+    await kg.waitFor();
+    await p.screenshot({ path: "../menu-" + width + ".png" });
+    await kg.tap();
+    assert.equal(await trigger.innerText(), "kg");
+    await trigger.focus();
+    await p.keyboard.press("Enter");
+    await kg.waitFor();
+    await p.keyboard.press("Escape");
+    await kg.waitFor({ state: "hidden" });
+    assert(await sheet.isVisible());
+    await trigger.tap();
+    await p.waitForFunction(
+      () => document.activeElement.localName === "md-menu-item",
+    );
+    await p.keyboard.press("ArrowDown");
+    await p.keyboard.press("Enter");
+    await kg.waitFor({ state: "hidden" });
+    assert.equal(await trigger.innerText(), "ml");
+    await tap("Close");
+    await tap("Discard changes");
+    await closed();
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await tap("Home");
   await tap("Prathiksha");
   await checkSheet();
   await p.touchscreen.tap(20, 20);
@@ -96,7 +134,8 @@ try {
       touchPoints: type === "touchEnd" ? [] : [{ x: 190, y: box.y + dy }],
     });
   await closed();
-  await tap("Recipe");
+  await p.getByRole("button", { name: "Recipe", exact: true }).press("Enter");
+  await checkSheet();
   await p.goBack();
   await closed();
   await p.setViewportSize({ width: 1024, height: 800 });

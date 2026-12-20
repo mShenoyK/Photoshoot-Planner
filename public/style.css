@@ -857,3 +857,117 @@ dialog .sheetBody > button + button {
     max-width: 100%;
   }
 }
+.picker {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  font-size: 14px;
+  color: #795b4d;
+}
+.picker input[type="hidden"] {
+  display: none;
+}
+.picker button.pick,
+.ingredient .pantry input {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  margin: 6px 0 14px;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 10px 46px 10px 14px;
+  background: white;
+  border: 1px solid #e4d4c5;
+  color: #49271f;
+  font:
+    16px N,
+    system-ui;
+  line-height: 24px;
+  border-radius: 14px;
+  transform: none;
+}
+.pick span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pick svg,
+.pantry svg {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #79513e;
+  pointer-events: none;
+  width: 18px;
+  height: 18px;
+}
+.pick[aria-expanded="true"] svg,
+.pantry input[aria-expanded="true"] + button svg {
+  transform: translateY(-50%) rotate(180deg);
+}
+.picker .pick:is([aria-expanded="true"], :focus-visible),
+.pantry input[aria-expanded="true"] {
+  outline: 2px solid #ca7050;
+  outline-offset: 0;
+}
+.ingredient .pantry {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.ingredient .row .pantry input {
+  margin: 0;
+  width: 100%;
+}
+.ingredient .pantry button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  border: 0;
+  background: none;
+  transform: none;
+  padding: 0;
+}
+md-menu {
+  --md-menu-container-shape: 16px;
+  --md-menu-container-color: #fffdf9;
+  --md-menu-container-elevation: 3;
+  --md-menu-container-shadow-color: #542817;
+  --md-menu-top-space: 6px;
+  --md-menu-bottom-space: 6px;
+  --md-menu-item-one-line-container-height: 46px;
+  --md-menu-item-label-text-font: N, system-ui;
+  --md-menu-item-label-text-size: 16px;
+  --md-menu-item-label-text-color: #49271f;
+  --md-menu-item-selected-container-color: #ffe7d5;
+  --md-menu-item-selected-label-text-color: #76371d;
+  --md-menu-item-hover-state-layer-color: #904723;
+  --md-menu-item-pressed-state-layer-color: #904723;
+  --md-menu-item-leading-space: 14px;
+  --md-menu-item-trailing-space: 14px;
+  --md-sys-color-primary: #994125;
+  --md-menu-item-trailing-icon-color: #954725;
+}
+md-menu-item span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+md-menu-item svg {
+  width: 19px;
+  height: 19px;
+  color: #904321;
+}
+@media (max-width: 759px) {
+  md-menu {
+    --md-menu-item-one-line-container-height: 48px;
+  }
+}
+md-menu-item svg path {
+  fill: none;
+}

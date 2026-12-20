@@ -1,3 +1,4 @@
+import { buildSync } from "esbuild";
 import "./public/pricing.js";
 import express from "express";
 import pg from "pg";
@@ -55,6 +56,15 @@ app.get("/healthz", async (_req, res) => {
     res.sendStatus(503);
   }
 });
+const menus = buildSync({
+  entryPoints: ["menus.mjs"],
+  bundle: true,
+  write: false,
+  minify: true,
+  legalComments: "inline",
+  target: "es2022",
+}).outputFiles[0].contents;
+app.get("/menus.js", (_req, res) => res.type("js").send(Buffer.from(menus)));
 app.use(express.json(), express.static("public"));
 for (let font of ["nunito", "fraunces"])
   app.use(
