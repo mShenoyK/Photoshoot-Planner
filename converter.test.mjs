@@ -50,3 +50,26 @@ assert.equal(measure("Maida", { ...dry, gramsPerTsp: 3 }, 2, "tbsp").value, 18);
 assert.equal(measure("Egg", { unit: "pcs" }, 2, "tsp").value, null);
 assert.equal(measure("Sugar", undefined, 1, "cup").value, 200);
 console.log("Recipe measurement checks passed");
+
+const stockReference = runInNewContext(
+  readFileSync("public/converter.js", "utf8") + "\nstockReference",
+  { Pricing },
+);
+for (const [from, to, measured, quantity, expected] of [
+  ["g", "pcs", 25, 100, 4],
+  ["pcs", "g", 25, 4, 100],
+  ["ml", "pcs", 50, 200, 4],
+  ["pcs", "ml", 50, 4, 200],
+  ["g", "ml", 2.5, 100, 200],
+  ["ml", "g", 2.5, 200, 100],
+]) {
+  const ref = stockReference(from, to, "Unknown");
+  assert(!ref.amount);
+  assert.equal(quantity * ref.convert(measured) / (from === "ml" ? 5 : 1), expected);
+}
+assert.equal(stockReference("g", "ml", "Maida").amount, 2.5);
+assert.equal(stockReference("g", "ml", "Maida", 3).amount, 3);
+assert(!stockReference("g", "pcs", "Maida", 3).amount);
+const ingredientForm = readFileSync("public/calculator.js", "utf8");
+assert.doesNotMatch(ingredientForm, /Use your own weight for 5 ml|Check the pack size|equals how many|name="gramsPerTsp"|id=correction/);
+console.log("Ingredient form and stock conversion checks passed");

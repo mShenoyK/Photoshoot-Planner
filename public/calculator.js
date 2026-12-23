@@ -117,19 +117,17 @@ function ingredient(i) {
       field("Stock on hand", "qty", clean((r.qty || 0) / scale)) +
       "</div><button type=button class=convertLink>Unit calculator</button><small id=stockHelp></small>" +
       field("Low stock threshold", "low", clean((r.low || 0) / scale)) +
-      '<label>Grams per level tsp (optional)<input name="gramsPerTsp" type="number" inputmode="decimal" min="0.000000001" step="any" value="' +
-      (r.gramsPerTsp ?? "") + '"></label><small>Use your own weight for 5 ml. Leave blank for standard estimates. Saved batch weights stay unchanged.</small>' +
-      "<div id=correction></div><div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
+      "<div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
   );
   const f = modal.querySelector("form"),
     count = f.elements.namedItem("count");
-  let prev = unit,
+  let custom = r.gramsPerTsp,
+    prev = unit,
     byCount = !r.pack || r.pending,
     manualUnit = !!r.unit,
     manualKind = !!r.container,
     manualSize = !!r.pack && !r.pending;
   function refresh() {
-    f.gramsPerTsp.parentElement.hidden = f.unit.value === "pcs";
     f.querySelector(".convertLink").hidden = f.unit.value === "pcs";
     const size = +f.pack.value,
       u = f.unit.value,
@@ -159,44 +157,6 @@ function ingredient(i) {
           : "")
       : "Enter the size of one " + kind + ".";
   }
-  function correction() {
-    const target = baseUnit(f.unit.value),
-      box = f.querySelector("#correction");
-    box.innerHTML = "";
-    if (!r.unit || target === r.unit) {
-      if (r.unit && baseUnit(hint.unit) !== target)
-        box.textContent =
-          "Suggested unit for this ingredient is " +
-          hint.unit +
-          ". You can change Unit above.";
-      return;
-    }
-    const linked = d.recipes.filter((t) => t.parts[i]).length,
-      booked = d.orders.filter(
-        (o) => o.status === "Booked" && o.parts[i],
-      ).length;
-    box.innerHTML =
-      "<small>Check the pack size, stock and threshold in " +
-      f.unit.value +
-      " before saving.</small>";
-    if (linked || booked) {
-      const old = r.unit === "ml" ? "1 tsp (5 ml)" : "1 " + r.unit;
-      box.innerHTML +=
-        field(
-          old + " equals how many " + target + "?",
-          "equivalent",
-          "",
-          "number",
-          "min=0.000000001",
-        ) +
-        "<small>Use a measured value for this ingredient. This updates " +
-        linked +
-        " recipe(s) and " +
-        booked +
-        " booked order(s). Existing order costs stay fixed.</small>";
-    }
-  }
-  correction();
   function changeUnit() {
     const next = f.unit.value;
     for (const k of ["pack", "qty", "low"])
@@ -233,7 +193,6 @@ function ingredient(i) {
       f.low.value = clean(r.low / factor(next));
     }
     prev = next;
-    correction();
     refresh();
   }
   f.elements.namedItem("name").oninput = (e) => {
@@ -277,7 +236,11 @@ function ingredient(i) {
     if (unit === "pcs") return;
     openConverter({
       name: f.elements.namedItem("name").value,
-      custom: +f.gramsPerTsp.value,
+      custom,
+      saveWeight: (weight) => {
+        custom = weight;
+        dirty = true;
+      },
       back: "ingredient",
       target: unit,
       action: "Set stock",
@@ -298,15 +261,31 @@ function ingredient(i) {
     const x = {
       name: f.elements.namedItem("name").value,
       unit: baseUnit(packUnit),
-      gramsPerTsp: packUnit === "pcs" ? null : +f.gramsPerTsp.value || null,
+      gramsPerTsp: custom,
       packUnit,
       container: f.container.value,
-      equivalent: f.equivalent ? +f.equivalent.value : undefined,
       price: +f.price.value,
     };
     for (let k of ["pack", "qty", "low"]) x[k] = clean(+f[k].value * scale);
     if (i == null) selectedRecipe = -1;
-    api("items", { i, x });
+    const save = () => api("items", { i, x });
+    if (r.unit && r.unit !== x.unit &&
+        (d.recipes.some(t => t.parts[i]) ||
+         d.orders.some(o => o.status === "Booked" && o.parts[i]))) {
+      const reference = stockReference(r.unit, x.unit, x.name, custom);
+      if (!reference.amount) {
+        openConverter({
+          name: x.name, back: "ingredient", reference,
+          apply: amount => {
+            x.equivalent = reference.convert(amount);
+            save();
+          },
+        });
+        return;
+      }
+      x.equivalent = reference.convert(reference.amount);
+    }
+    save();
   };
   const history = d.history
     .filter((h) => h.action === "items" && h.i === i && h.record)
@@ -494,7 +473,7 @@ function formula(i) {
       "<div class=pair>" +
       field("Cookies per batch", "yield", r.yield ?? 12) +
       field("Baked weight each (g)", "weight", v.weight) +
-      "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml · 1 cup = 240 ml. Approximate weights vary by brand and packing. Set your own grams per tsp in Inventory.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
+      "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml · 1 cup = 240 ml. Approximate weights vary by brand and packing. Set custom weights in the Inventory unit calculator.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
       ovenFields(r) +
       group(
         "Effort & packaging",
@@ -681,8 +660,8 @@ function formula(i) {
       else if (names.has(key)) message = "Combine duplicate ingredients.";
       else if (!(value > 0) || !Number.isFinite(value))
         message = target === "g"
-          ? "Enter the measured grams below or set grams per tsp in Inventory."
-          : "Use the stock unit or set grams per tsp in Inventory.";
+          ? "Enter the measured grams below or use the Inventory unit calculator."
+          : "Use the stock unit or use the Inventory unit calculator.";
       if (message) {
         invalid = message;
         info.textContent = name && num.value ? message : "";
@@ -693,7 +672,7 @@ function formula(i) {
       if (target === "ml") parts.push(display(value) + " ml");
       if (grams != null)
         parts.push((approximate ? "≈ " : "") + display(grams) + " g" + (override ? " measured" : ""));
-      else if (target === "ml") parts.push("Weight unknown · set grams per tsp in Inventory");
+      else if (target === "ml") parts.push("Weight unknown · use the Inventory unit calculator");
       if (!t || t.pending) {
         missing.push(name);
         parts.push("Pack price needed in Inventory");

@@ -73,6 +73,21 @@ function kitchenConvert(amount, source, cup, weight, reference) {
     results[unit] = ml === null ? null : ml / factor;
   return results;
 }
+// The stock API uses one gram, one piece or five millilitres as its reference.
+function stockReference(from, to, name, custom) {
+  if (from === "pcs" || to === "pcs") {
+    const unit = from === "pcs" ? to : from;
+    return {
+      label: unit === "g" ? "Grams per piece" : "Millilitres per piece",
+      convert: amount => from === "pcs" ? amount : (from === "ml" ? 5 : 1) / amount,
+    };
+  }
+  return {
+    label: "Grams per level teaspoon",
+    amount: custom || recipeMeasure(name, { unit: "g" }, 1, "tsp").grams,
+    convert: amount => from === "ml" ? amount : 5 / amount,
+  };
+}
 let returnFromConverter;
 function openConverter(opts = {}) {
   const nested = modal.open;
@@ -102,7 +117,11 @@ function openConverter(opts = {}) {
     "Unit calculator",
     "<form class=convert>" +
       (opts.name ? "<strong>" + esc(opts.name) + "</strong>" : "") +
-      "<div class=pair>" +
+      (opts.reference
+        ? "<p>Convert this ingredient in linked recipes and booked orders.</p>" +
+          field(opts.reference.label, "ratio", "", "number", "min=0.000000001") +
+          "<button class=primary>Convert and save</button>"
+        : "<div class=pair>" +
       field("Quantity", "amount", opts.amount || 1) +
       pick("From", "source", units, source) +
       "</div>" +
@@ -141,9 +160,13 @@ function openConverter(opts = {}) {
       ) +
       "</div>" +
       "<small id=weightHint></small><small>1 tsp = 5 ml · 1 tbsp = 15 ml. Use level measures. Cup size applies to cups and fractions.</small>" +
+      (opts.saveWeight
+        ? '<button type="button" class="convertLink" id="useWeight">Use weight for this ingredient</button>' +
+          (opts.custom ? '<button type="button" class="convertLink" id="clearWeight">Reset to standard weight</button>' : "")
+        : "") +
       "<button class=primary>" +
       (nested ? "Use result" : "Done") +
-      "</button></form>",
+      "</button>") + "</form>",
   );
   const f = modal.querySelector(".convert"),
     button = modal.querySelector(".sheetFoot button");
@@ -164,6 +187,24 @@ function openConverter(opts = {}) {
     modal.scrollTop = top;
     focus?.focus({ preventScroll: true });
   };
+  if (opts.reference) {
+    f.onsubmit = event => {
+      event.preventDefault();
+      const amount = +f.ratio.value;
+      returnFromConverter();
+      opts.apply(amount);
+    };
+    return;
+  }
+  if (opts.saveWeight) {
+    const setWeight = value => {
+      returnFromConverter();
+      opts.saveWeight(value);
+    };
+    f.querySelector("#useWeight").onclick = () =>
+      setWeight(clean(+f.weight.value * 5 / +f.reference.value));
+    if (opts.custom) f.querySelector("#clearWeight").onclick = () => setWeight(null);
+  }
   let manual = false,
     result;
   const format = (n) => Number(n.toPrecision(9)).toString();
@@ -176,6 +217,8 @@ function openConverter(opts = {}) {
     Pickers.choices(trigger, JSON.parse(trigger.dataset.items));
   }
   function update() {
+    if (opts.saveWeight)
+      f.querySelector("#useWeight").disabled = !(+f.weight.value > 0);
     const u = f.target.value;
     const values = kitchenConvert(
       +f.amount.value,
