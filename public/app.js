@@ -1,6 +1,5 @@
 const main = document.querySelector("main"),
-  modal = document.querySelector("dialog"),
-  users = ["Prathiksha", "Mohith"];
+  modal = document.querySelector("dialog");
 const esc = (s) =>
   String(s)
     .replaceAll("&", "&amp;")
@@ -33,7 +32,6 @@ const line = (a, b, fn) =>
   empty = (t) => `<p class=panel>${t}</p>`;
 let d,
   page = 0,
-  choice = 0,
   date = today(),
   month = date.slice(0, 7),
   week = -1,
@@ -54,7 +52,7 @@ async function api(action, data = {}) {
         body: JSON.stringify({ version: d?.version, action, ...data }),
       }),
       j = await r.json();
-    if (r.status === 401 || action === "logout") {
+    if (r.status === 401 || (action === "logout" && r.ok)) {
       await closeSheet();
       modal.innerHTML = "";
       d = null;
@@ -63,7 +61,7 @@ async function api(action, data = {}) {
       page = 0;
       history.replaceState({ page: 0 }, "");
       selectedRecipe = -1;
-      login();
+      login(j.profiles, j.preferred);
       return;
     }
     if (j.error) throw Error(j.error);
@@ -100,7 +98,7 @@ async function api(action, data = {}) {
 function setupPIN() {
   const attrs =
     'inputmode=numeric pattern="[0-9]{6}" maxlength=6 autocomplete=new-password';
-  main.innerHTML = `<div class=login><form><div class=logo>Biscuddle</div><img src="cookies.svg" alt=""><h2>Set your PIN, ${d.who}</h2><p>Choose six digits different from your temporary PIN.</p>${field("New PIN", "pin", "", "password", attrs)}${field("Confirm PIN", "confirmPin", "", "password", attrs)}<p class=error role=alert></p><button class=primary>Save PIN and sign in</button>${btn("Switch account", "api('logout')")}</form></div>`;
+  main.innerHTML = `<div class=login><form><div class=logo>Biscuddle</div><img src="cookies.svg" alt=""><h2>Set your PIN, ${esc(d.who)}</h2><p>Choose six digits different from your temporary PIN.</p>${field("New PIN", "pin", "", "password", attrs)}${field("Confirm PIN", "confirmPin", "", "password", attrs)}<p class=error role=alert></p><button class=primary>Save PIN and sign in</button>${btn("Switch account", "api('logout')")}</form></div>`;
   const form = main.querySelector("form");
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -113,79 +111,75 @@ function setupPIN() {
     api("setup", { user: d.who, pin, confirmPin });
   };
 }
-function login(i = 0, mode = "welcome", invite = "") {
-  choice = i;
-  const welcome = mode === "welcome",
-    create = mode === "create",
-    signin = mode === "signin",
-    linked = Boolean(invite);
-  const title = welcome
-    ? "Welcome to your Studio"
-    : create
-      ? "Create account"
-      : signin
-        ? "Welcome back"
-        : "Set your PIN";
-  const cards = users
-    .map((u, j) =>
-      btn(
-        `<span class=avatar>${u[0]}</span>${u}<small>${j ? "Admin" : "User"}</small>`,
-        `login(${j},'${mode}')`,
-        i === j ? "chosen" : "",
-      ),
-    )
-    .join("");
-  const input = (label, key, hint, ac) =>
-    `<label>${label}<input type=password inputmode=numeric name="${key}" autocomplete="${ac}" placeholder="${hint}" maxlength=6 required pattern="[0-9]{6}"></label>`;
-  const panel = welcome
-    ? `<p>One place for your recipes, orders and daily baking plans.</p>${btn("Create account " + icon("arrow-right"), "login(0,'create')", "primary")}${btn("Sign in", "login(0,'signin')", "secondary")}`
-    : `${create || signin ? `<div class=row>${cards}</div>` : `<p>Creating an account for <b>${users[i]}</b> · ${i ? "Admin" : "User"}</p>`}
- ${create ? `<p>Choose your profile and enter the temporary code from your invitation.</p>${input("Invitation code", "inviteCode", "6-digit code", "one-time-code")}` : signin ? input("Your PIN", "pin", "6-digit PIN", "current-password") : input("New PIN", "pin", "Choose 6 digits", "new-password") + input("Confirm PIN", "confirmPin", "Repeat your PIN", "new-password")}
- <p class=error role=alert></p><button class=primary>${create ? "Continue" : signin ? "Sign in" : "Create account and enter Studio"} ${icon("arrow-right")}</button>
- ${btn(create ? "Already registered? Sign in" : signin ? "Create account" : "Back", create ? `login(${i},'signin')` : signin ? `login(${i},'create')` : "login()", "secondary")}`;
-  main.innerHTML = `<div class="login entry"><form><div class=logo>Biscuddle</div><div class=tag>Bakery studio</div><img src="cookies.svg" alt=""><h2>${title}</h2>${panel}</form></div>`;
+function login(profiles, preferred) {
+  let selected = profiles.includes(preferred) ? preferred : profiles[0];
+  const cards = profiles.map((user, index) =>
+    `<button type="button" data-index="${index}" aria-pressed="${user === selected}" class="${user === selected ? "chosen" : ""}"><span class=avatar aria-hidden=true>${esc(Array.from(user)[0])}</span>${esc(user)}</button>`
+  ).join("");
+  main.innerHTML = `<div class="login entry"><form><div class=logo>Biscuddle</div>
+    <div class=tag>Bakery studio</div><img src="cookies.svg" alt="">
+    <h2>Welcome back</h2>
+    <div class=profiles role=group aria-label="Choose account">${cards}</div>
+    <label><span></span><input type=password inputmode=numeric name=pin autocomplete=current-password placeholder="6-digit PIN" maxlength=6 required pattern="[0-9]{6}"></label>
+    <p class=error role=alert></p><button class=primary>Sign in ${icon("arrow-right")}</button></form></div>`;
   icons();
   const form = main.querySelector("form");
+  const buttons = form.querySelectorAll("[data-index]");
+  const prompt = form.querySelector("label span");
+  prompt.textContent = "PIN for " + selected;
+  buttons.forEach(button => {
+    button.onclick = () => {
+      selected = profiles[button.dataset.index];
+      buttons.forEach(other => {
+        other.classList.toggle("chosen", other === button);
+        other.setAttribute("aria-pressed", String(other === button));
+      });
+      form.pin.value = "";
+      form.querySelector(".error").textContent = "";
+      prompt.textContent = "PIN for " + selected;
+      form.pin.focus();
+    };
+  });
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (welcome) return;
-    if (create) return login(i, "set", form.inviteCode.value);
-    const pin = form.pin.value;
-    const error = form.querySelector(".error");
-    if (linked && pin !== form.confirmPin.value) {
-      error.textContent = "Your PINs must match.";
-      return;
-    }
-    if (linked && pin === invite) {
-      error.textContent = "Choose a PIN different from your invitation code.";
-      return;
-    }
     const submit = form.querySelector(".primary");
+    if (submit.disabled) return;
     submit.disabled = true;
-    error.textContent = "";
+    buttons.forEach(button => button.disabled = true);
+    form.querySelector(".error").textContent = "";
     page = 0;
-    await api(
-      signin ? "login" : "register",
-      signin
-        ? { user: users[i], pin }
-        : { user: users[i], invite, pin, confirmPin: form.confirmPin.value },
-    );
+    await api("login", { user: selected, pin: form.pin.value });
     submit.disabled = false;
+    buttons.forEach(button => button.disabled = false);
   };
 }
 function profile() {
+  const attrs = 'maxlength=6 inputmode=numeric pattern="[0-9]{6}" autocomplete=new-password';
+  const users = d.isAdmin ? d.profiles : [d.who];
   show(
-    d.who + " · " + (d.who === "Mohith" ? "Admin" : "User"),
-    users
-      .map((u) =>
-        d.who === u || d.who === "Mohith"
-          ? `<form onsubmit="event.preventDefault();api('pin',{user:'${u}',pin:this.pin.value})">${field((d.who === u ? "New PIN for " : "Temporary PIN for ") + u, "pin", "", "password", 'maxlength=6 inputmode=numeric pattern="[0-9]{6}"')}<button>Change PIN</button></form>`
-          : "",
-      )
-      .join("") +
-      "<hr>" +
-      btn("Sign out", "api('logout')", "primary"),
+    esc(d.who) + " · " + (d.isAdmin ? "Admin" : "User"),
+    (d.isAdmin ? `<details><summary>Create account</summary><form id="createUser">
+      ${field("Display name", "displayName", "", "text", "maxlength=32")}
+      ${field("Temporary PIN", "pin", "", "password", attrs)}
+      <small>The name will appear on the sign-in screen. Share the temporary PIN privately. They’ll choose a new PIN at first sign-in.</small>
+      <button>Create account</button></form></details><hr>` : "") +
+    users.map((u, index) =>
+      `<form data-user="${index}">${field((d.who === u ? "New PIN for " : "Temporary PIN for ") + u, "pin", "", "password", attrs)}<button>Change PIN</button></form>`
+    ).join("") + "<hr>" + btn("Sign out", "api('logout')", "primary"),
   );
+  modal.querySelectorAll("form[data-user]").forEach(form => {
+    form.onsubmit = event => {
+      event.preventDefault();
+      api("pin", { user: users[form.dataset.user], pin: form.pin.value });
+    };
+  });
+  const create = modal.querySelector("#createUser");
+  if (create) create.onsubmit = async event => {
+    event.preventDefault();
+    const name = create.displayName.value.trim();
+    if (await api("createAccount", { x: { name }, pin: create.pin.value }))
+      notice(name + " can now sign in with the temporary PIN.");
+  };
 }
 const pages = ["Home", "Orders", "Planner", "Recipes", "Stock", "P&L", "Ask"],
   symbols = [
@@ -212,7 +206,7 @@ function go(p) {
 }
 function render() {
   Pickers.dismiss();
-  main.innerHTML = `<div class=shell><header><div class=logo>Biscuddle</div>${btn(icon("circle-user-round") + d.who, "profile()")}</header><nav>${pages.map((p, i) => btn(icon(symbols[i]) + p, `go(${i})`, page === i ? "active" : "")).join("")}</nav>${[home, orders, planner, recipes, stock, profit, assistant][page]()}</div>`;
+  main.innerHTML = `<div class=shell><header><div class=logo>Biscuddle</div>${btn(icon("circle-user-round") + esc(d.who), "profile()")}</header><nav>${pages.map((p, i) => btn(icon(symbols[i]) + p, `go(${i})`, page === i ? "active" : "")).join("")}</nav>${[home, orders, planner, recipes, stock, profit, assistant][page]()}</div>`;
   if (page === 4)
     main.querySelector("[name=stockRecipe]").onchange = (e) => {
       selectedRecipe = Number(e.target.value);
@@ -234,7 +228,7 @@ const openOrders = () =>
     `<form class=row onsubmit="event.preventDefault();ask(this.q.value)"><input name=q maxlength=2000 aria-label="Ask Biscuddle" required placeholder="Ask about your bakery…"><button class=active aria-label="Send">${icon("arrow-up")}</button></form>`;
 function home() {
   let due = openOrders().filter((o) => o.date <= today());
-  return `<section class=hero><div class=row><div><div class=tag>${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</div><h1>Hello, ${d.who}!</h1><p>${due.length ? due.length + " orders due by today." : "No orders due today."}</p></div><img src=cookies.svg alt=""></div>${askBox()}</section><div class=grid>${[
+  return `<section class=hero><div class=row><div><div class=tag>${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</div><h1>Hello, ${esc(d.who)}!</h1><p>${due.length ? due.length + " orders due by today." : "No orders due today."}</p></div><img src=cookies.svg alt=""></div>${askBox()}</section><div class=grid>${[
     [1, openOrders().length, "Open orders"],
     [2, sum(due, "qty"), "Cookies due"],
     [4, low().length, "Low stock"],
@@ -890,12 +884,9 @@ function answer(q) {
 
 function startStudio() {
   const param = new URLSearchParams(location.hash.slice(1));
-  const index = users.indexOf(param.get("account"));
-  const code = param.get("invite");
-  if (code !== null)
+  if (param.has("invite"))
     history.replaceState(null, "", location.pathname + location.search);
-  if (index >= 0 && /^[0-9]{6}$/.test(code)) login(index, "set", code);
-  else api("read");
+  api("read");
 }
 initMobile();
 startStudio();

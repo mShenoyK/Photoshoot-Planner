@@ -5,12 +5,48 @@ import recipeMeasure from "./public/converter.js";
 import express from "express";
 import pg from "pg";
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 const app = express(),
   env = process.env,
   users = ["Prathiksha", "Mohith"],
   tokens = new Map(),
-  tries = {};
+  tries = Object.create(null);
+const admin = "Mohith";
+const hintKey = randomBytes(32);
+const recentNetworks = new Map();
+const day = 86400000;
+
+// A network match is a short-lived display hint only. Never authorize by IP.
+function networkKey(req) {
+  const ip = env.RENDER
+    ? req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"]?.split(",").at(-1)?.trim()
+    : req.socket.remoteAddress;
+  return isIP(ip) ? createHmac("sha256", hintKey).update(ip).digest("hex") : null;
+}
+function remember(req, res, profiles, who) {
+  res.cookie("lastProfile", String(profiles.indexOf(who)), {
+    sameSite: "strict", httpOnly: true, maxAge: 90 * day,
+    secure: !!env.RENDER || req.headers["x-forwarded-proto"] === "https",
+  });
+  const key = networkKey(req);
+  if (!key) return;
+  const now = Date.now();
+  for (const [k, hint] of recentNetworks)
+    if (hint.until <= now) recentNetworks.delete(k);
+  const previous = recentNetworks.get(key);
+  const shared = previous && previous.user !== who;
+  recentNetworks.set(key, {
+    user: shared ? null : who,
+    until: shared ? previous.until : now + day,
+  });
+}
+function loginOptions(req, profiles) {
+  const index = req.headers.cookie?.match(/(?:^|; *)lastProfile=(\d+)(?:;|$)/)?.[1];
+  const hint = recentNetworks.get(networkKey(req));
+  const recent = hint?.until > Date.now() ? hint.user : null;
+  return { profiles, preferred: profiles[index] || recent || null };
+}
 if (env.RENDER && !env.DATABASE_URL) throw Error("Database required");
 const pool = env.DATABASE_URL
     ? new pg.Pool({ connectionString: env.DATABASE_URL })
@@ -88,17 +124,20 @@ app.post("/api", async (req, res) => {
     const { action, user, pin, version, x = {}, i } = req.body,
       row = await get(),
       d = JSON.parse(row.data),
-      { accounts, items, recipes, orders } = d;
+      { accounts, items, recipes, orders } = d,
+      profiles = Object.keys(accounts);
     let token = req.headers.cookie?.match(/(?:^|; )sid=([a-f0-9]+)/)?.[1],
       session = tokens.get(token);
     if (action === "logout") {
       tokens.delete(token);
-      return res.json({});
+      res.clearCookie("sid");
+      return res.json(loginOptions(req, profiles));
     }
-    const registering = action === "register";
-    if (action === "login" || registering) {
-      const credential = registering ? req.body.invite : pin;
-      check(users.includes(user));
+    if (action === "register")
+      return res.status(403).json({ error: "Ask the admin to create an account." });
+    if (action === "login") {
+      const credential = pin;
+      check(profiles.includes(user));
       let a = accounts[user],
         attempts = (tries[user] = (tries[user] || []).filter(
           (t) => Date.now() - t < 900000,
@@ -112,45 +151,9 @@ app.post("/api", async (req, res) => {
             scryptSync(credential, a.salt, 32),
             Buffer.from(a.hash, "hex"),
           ),
-        registering
-          ? "This invitation is invalid or already used. If you have a PIN, choose Sign in."
-          : "Incorrect PIN",
+        "Incorrect PIN",
       );
-
-      // Legacy accounts have no setup flag. Recognize their original temporary PIN.
-      let setup =
-        a.needsSetup ?? credential === env[user.toUpperCase() + "_PIN"];
-      if (registering) {
-        check(setup, "This account is active. Choose Sign in.");
-        tries[user] = [];
-        check(
-          typeof pin === "string" && /^\d{6}$/.test(pin),
-          "Enter a six-digit PIN.",
-        );
-        check(pin === req.body.confirmPin, "Your PINs must match.");
-        check(
-          pin !== credential && pin !== env[user.toUpperCase() + "_PIN"],
-          "Choose a PIN different from your invitation code.",
-        );
-        const salt = randomBytes(16).toString("hex");
-        Object.assign(a, {
-          salt,
-          hash: scryptSync(pin, salt, 32).toString("hex"),
-          needsSetup: false,
-        });
-        d.history.push({ at: new Date(), who: user, action: "setup" });
-        const saved = await sql(
-          "UPDATE bakery SET data=$1,version=version+1 WHERE id=1 AND version=$2 RETURNING version",
-          JSON.stringify(d),
-          row.version,
-        );
-        check(
-          saved.length,
-          "Records changed. Try again or sign in if you already created your account.",
-        );
-        row.version++;
-        setup = false;
-      }
+      const setup = a.needsSetup ?? credential === env[user.toUpperCase() + "_PIN"];
       tries[user] = [];
       tokens.delete(token);
       token = randomBytes(32).toString("hex");
@@ -174,7 +177,7 @@ app.post("/api", async (req, res) => {
       session.until < Date.now() ||
       session.hash !== accounts[session.user].hash
     )
-      return res.status(401).json({ error: "Sign in again" });
+      return res.status(401).json(loginOptions(req, profiles));
     let who = session.user;
     if (session.setup && action !== "setup") {
       if (action === "read" || action === "login")
@@ -188,7 +191,9 @@ app.post("/api", async (req, res) => {
       );
     d.conversations ??= {};
 
-    if (!["login", "register", "read"].includes(action)) {
+    if (action === "createAccount" && who !== admin)
+      return res.status(403).json({ error: "Only the admin can create accounts." });
+    if (!["login", "read"].includes(action)) {
       const stale = "Records changed. Reload before saving.";
       check(version === row.version, stale);
       check(i === undefined || (Number.isInteger(i) && i >= 0));
@@ -231,11 +236,26 @@ app.post("/api", async (req, res) => {
           log.push([x.question, x.answer, x.topic, new Date()]);
           break;
         }
+        case "createAccount": {
+          const label = name();
+          check(/^[\p{L}][\p{L}\p{M} .'-]{0,31}$/u.test(label) &&
+            !(label in Object.prototype), "Enter a name of up to 32 letters.");
+          check(!profiles.some(u => u.toLowerCase() === label.toLowerCase()),
+            "This account already exists.");
+          check(typeof pin === "string" && /^\d{6}$/.test(pin), "Enter a six-digit temporary PIN.");
+          const salt = randomBytes(16).toString("hex");
+          accounts[label] = {
+            needsSetup: true, salt,
+            hash: scryptSync(pin, salt, 32).toString("hex"),
+          };
+          profiles.push(label);
+          break;
+        }
         case "setup":
         case "pin": {
           check(
-            users.includes(user) &&
-              (who === user || who === "Mohith") &&
+            profiles.includes(user) &&
+              (who === user || who === admin) &&
               typeof pin === "string" &&
               /^\d{6}$/.test(pin),
           );
@@ -566,10 +586,11 @@ app.post("/api", async (req, res) => {
         session.until = Date.now() + 43200000;
       }
     }
+    if (action === "login" || action === "setup") remember(req, res, profiles, who);
     d.chat = d.conversations[who] ?? [];
     delete d.conversations;
     delete d.accounts;
-    res.json({ ...d, version: row.version, who });
+    res.json({ ...d, version: row.version, who, profiles, isAdmin: who === admin });
   } catch (e) {
     res
       .status(400)

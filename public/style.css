@@ -1017,3 +1017,18 @@ button.convertLink[hidden] {
   display: block;
   margin-bottom: 12px;
 }
+.login .profiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 32svh;
+  overflow-y: auto;
+  padding: 3px;
+}
+.profiles button, .login label span, header button {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.profiles button[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1px #89432d;
+}
