@@ -7,7 +7,7 @@ const unitOptions = (u, base, pack = false) =>
     .filter(
       (k) =>
         (!base || baseUnit(k) === base) &&
-        (!pack || !["tsp", "tbsp", "mg"].includes(k)),
+        (!pack || !["tsp", "tbsp", "mg", "cup"].includes(k)),
     )
     .map((k) => [k, k]);
 function packCount(t) {
@@ -117,6 +117,8 @@ function ingredient(i) {
       field("Stock on hand", "qty", clean((r.qty || 0) / scale)) +
       "</div><button type=button class=convertLink>Unit calculator</button><small id=stockHelp></small>" +
       field("Low stock threshold", "low", clean((r.low || 0) / scale)) +
+      '<label>Grams per level tsp (optional)<input name="gramsPerTsp" type="number" inputmode="decimal" min="0.000000001" step="any" value="' +
+      (r.gramsPerTsp ?? "") + '"></label><small>Use your own weight for 5 ml. Leave blank for standard estimates. Saved batch weights stay unchanged.</small>' +
       "<div id=correction></div><div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
   );
   const f = modal.querySelector("form"),
@@ -127,6 +129,7 @@ function ingredient(i) {
     manualKind = !!r.container,
     manualSize = !!r.pack && !r.pending;
   function refresh() {
+    f.gramsPerTsp.parentElement.hidden = f.unit.value === "pcs";
     f.querySelector(".convertLink").hidden = f.unit.value === "pcs";
     const size = +f.pack.value,
       u = f.unit.value,
@@ -274,6 +277,7 @@ function ingredient(i) {
     if (unit === "pcs") return;
     openConverter({
       name: f.elements.namedItem("name").value,
+      custom: +f.gramsPerTsp.value,
       back: "ingredient",
       target: unit,
       action: "Set stock",
@@ -294,6 +298,7 @@ function ingredient(i) {
     const x = {
       name: f.elements.namedItem("name").value,
       unit: baseUnit(packUnit),
+      gramsPerTsp: packUnit === "pcs" ? null : +f.gramsPerTsp.value || null,
       packUnit,
       container: f.container.value,
       equivalent: f.equivalent ? +f.equivalent.value : undefined,
@@ -466,6 +471,13 @@ function readBaking(f, values, inputs) {
   return { b };
 }
 
+function recipeQuantity(text) {
+  const fractions = { "¼":"1/4", "½":"1/2", "¾":"3/4", "⅓":"1/3", "⅔":"2/3", "⅛":"1/8" };
+  const value = text.replace(/[¼½¾⅓⅔⅛]/g, c => " " + fractions[c]).trim();
+  const parts = value.match(/^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/);
+  if (parts && +parts[3]) return +(parts[1] || 0) + +parts[2] / +parts[3];
+  return /^\d*\.?\d+$/.test(value) ? Number(value) : NaN;
+}
 function formula(i) {
   const r = d.recipes[i] || {},
     v = { ...Pricing.defaults, other: r.extra ?? 0, ...r.inputs };
@@ -482,7 +494,7 @@ function formula(i) {
       "<div class=pair>" +
       field("Cookies per batch", "yield", r.yield ?? 12) +
       field("Baked weight each (g)", "weight", v.weight) +
-      "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml. Weigh dry goods in grams.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
+      "</div><h3>Ingredients per batch</h3><small>Choose a stock item or type a new name. Add missing pack prices later in Inventory.</small><div id=lines></div><button type=button class=add>+ Add ingredient</button><small>1 tsp = 5 ml · 1 tbsp = 15 ml · 1 cup = 240 ml. Approximate weights vary by brand and packing. Set your own grams per tsp in Inventory.</small><h3>Batch costs</h3><small>Enter your actual usage. Zero values are excluded.</small>" +
       ovenFields(r) +
       group(
         "Effort & packaging",
@@ -536,35 +548,47 @@ function formula(i) {
     category.nextElementSibling.firstChild.textContent = "Custom bill rate";
   };
   let seq = 0;
-  function add(name = "", amount = "", unit = "g") {
+  function add(name = "", amount = "", unit = "g", override = "") {
     const row = document.createElement("div");
     row.className = "ingredient";
     row.innerHTML =
       '<div class=row><input aria-label="Ingredient name" placeholder="Ingredient name" maxlength=90 required value="' +
       esc(name) +
       '"><button type=button aria-label="Remove ingredient">×</button></div><div class=pair>' +
-      field("Quantity", "p" + seq++, amount) +
+      field("Quantity", "p" + seq++, amount, "text", 'placeholder="1 or 1/2" maxlength=30') +
       Pickers.picker("Measure", "", unitOptions(unit), unit) +
-      "</div><small></small>";
+      '</div><small aria-live="polite"></small><details class="override"><summary>Use measured weight</summary><label>Total grams for this row<input type="number" inputmode="decimal" min="0.000000001" step="any" value="' +
+      override + '"></label><small>Clear to use the automatic conversion.</small></details>';
     const input = row.querySelector("input"),
       select = row.querySelector(".pick");
     const convert = document.createElement("button");
+    const measure = select.previousElementSibling,
+      quantity = row.querySelector("[name]"),
+      manual = row.querySelector(".override input");
     let chosen = !!name;
-    select.previousElementSibling.onchange = () => {
+    function resetWeight() {
+      manual.value = "";
+      manual.closest("details").open = false;
+    }
+    if (override) manual.closest("details").open = true;
+    quantity.oninput = resetWeight;
+    measure.oninput = () => {
       chosen = true;
+      resetWeight();
     };
     function match() {
       const t = d.items.find(
         (t) => t.name.toLowerCase() === input.value.trim().toLowerCase(),
       );
-      const measure = select.previousElementSibling;
-      if (!chosen || (t && baseUnit(measure.value) !== t.unit))
-        measure.value = t?.unit || baseUnit(Pricing.suggest(input.value).unit);
-      convert.hidden = t?.unit === "pcs";
-      Pickers.choices(select, unitOptions(null, t?.unit));
+      const base = t?.unit || baseUnit(Pricing.suggest(input.value).unit);
+      if (!chosen || (t && (base === "pcs") !== (measure.value === "pcs")))
+        measure.value = base;
+      convert.hidden = measure.value === "pcs";
+      Pickers.choices(select, unitOptions().filter(([u]) =>
+        !t || (u === "pcs") === (base === "pcs")));
     }
     match();
-    input.oninput = match;
+    input.oninput = () => { resetWeight(); match(); };
     row.querySelector("button").onclick = () => {
       dirty = true;
       row.remove();
@@ -575,25 +599,24 @@ function formula(i) {
     convert.textContent = "Unit calculator";
     row.append(convert);
     convert.onclick = () => {
-      const amount = row.querySelector("input[type=number]"),
-        measure = select.previousElementSibling;
+      const amount = quantity;
       const allowed = JSON.parse(select.dataset.items).map(([id]) => id);
-      const target =
-        allowed.includes("g") && baseUnit(measure.value) !== "ml" ? "g" : "ml";
+      const stock = d.items.find(t => t.name.toLowerCase() === input.value.trim().toLowerCase());
       openConverter({
         name: input.value,
+        custom: stock?.gramsPerTsp,
         back: "recipe",
-        target,
+        target: !amount.value ? (stock?.unit || baseUnit(measure.value)) : baseUnit(measure.value) === "ml" ? "g" : "ml",
         action: "Use in recipe",
         hint: allowed.join(", "),
         source:
           measure.value === "mg"
             ? "g"
             : amount.value &&
-                ["g", "kg", "ml", "L", "tsp", "tbsp"].includes(measure.value)
+                ["g", "kg", "ml", "L", "tsp", "tbsp", "cup"].includes(measure.value)
               ? measure.value
               : "tsp",
-        amount: measure.value === "mg" ? +amount.value / 1000 : amount.value,
+        amount: measure.value === "mg" ? recipeQuantity(amount.value) / 1000 : recipeQuantity(amount.value),
         accept: (u) => allowed.includes(u),
         apply: (n, u) => {
           chosen = true;
@@ -610,7 +633,11 @@ function formula(i) {
   r.parts?.forEach((n, j) => {
     if (n) {
       const unit = r.measures?.[j] || d.items[j].unit;
-      add(d.items[j].name, clean(n / factor(unit)), unit);
+      const entry = r.entries?.[j], item = d.items[j];
+      // Fall back to saved stock quantities if the reference weight changed.
+      if (entry && recipeMeasure(item.name, item, entry.amount, entry.unit, entry.override).value === n)
+        add(item.name, entry.amount, entry.unit, entry.override);
+      else add(item.name, clean(n / factor(unit)), unit);
     }
   });
   if (!rows.children.length) add();
@@ -624,10 +651,7 @@ function formula(i) {
       inputs = {};
     for (const key of Object.keys(v)) inputs[key] = +values[key];
     const { b, error } = readBaking(f, values, inputs);
-    if (error) {
-      calc.textContent = error;
-      return;
-    }
+
     const qty = +values.yield,
       margin = +values.margin,
       price = +values.price;
@@ -640,27 +664,47 @@ function formula(i) {
       const [input, num] = row.querySelectorAll("input"),
         name = input.value.trim(),
         unit = row.querySelector(".picker input").value,
-        amount = +num.value,
+        amount = recipeQuantity(num.value),
         key = name.toLowerCase();
       const t = d.items.find((t) => t.name.toLowerCase() === key),
         info = row.querySelector("small");
-      if (!name || !(amount > 0)) {
-        invalid = "Enter an ingredient and positive quantity.";
-        info.textContent = "";
-      } else if (names.has(key)) {
-        invalid = "Combine duplicate ingredients.";
-        info.textContent = invalid;
-      } else if (!t || t.pending) {
-        missing.push(name);
-        info.textContent = "Pack price needed in Inventory";
-      } else {
-        const c = (amount * factor(unit) * t.price) / t.pack;
-        ingredients += c;
-        info.textContent =
-          money(c) + " · " + money(t.price) + " per " + t.pack + " " + t.unit;
+      const details = row.querySelector(".override");
+      const manual = details.querySelector("input");
+      details.hidden = baseUnit(unit) !== "ml";
+      row.querySelector(".convertLink").hidden = unit === "pcs";
+      const override = !details.hidden && manual.value ? +manual.value : undefined;
+      const result = recipeMeasure(name, t, amount, unit, override);
+      const { value, target, grams, approximate } = result;
+      let message = "";
+      if (!name || !Number.isFinite(amount) || amount < 0.000001)
+        message = "Enter an ingredient and a positive quantity, such as 1/2.";
+      else if (names.has(key)) message = "Combine duplicate ingredients.";
+      else if (!(value > 0) || !Number.isFinite(value))
+        message = target === "g"
+          ? "Enter the measured grams below or set grams per tsp in Inventory."
+          : "Use the stock unit or set grams per tsp in Inventory.";
+      if (message) {
+        invalid = message;
+        info.textContent = name && num.value ? message : "";
+        continue;
       }
+      const display = n => Number(n.toPrecision(6));
+      const parts = [];
+      if (target === "ml") parts.push(display(value) + " ml");
+      if (grams != null)
+        parts.push((approximate ? "≈ " : "") + display(grams) + " g" + (override ? " measured" : ""));
+      else if (target === "ml") parts.push("Weight unknown · set grams per tsp in Inventory");
+      if (!t || t.pending) {
+        missing.push(name);
+        parts.push("Pack price needed in Inventory");
+      } else {
+        const c = value * t.price / t.pack;
+        ingredients += c;
+        parts.push(money(c), money(t.price) + " per " + t.pack + " " + t.unit);
+      }
+      info.textContent = parts.join(" · ");
       names.add(key);
-      lines.push({ name, amount, unit });
+      lines.push({ name, amount, unit, override });
     }
     if (!lines.length) invalid = "Add an ingredient.";
     if (
@@ -674,8 +718,8 @@ function formula(i) {
     )
       invalid =
         "Check batch yield, weight, recovery batches, margin and local rates.";
-    if (invalid) {
-      calc.textContent = invalid;
+    if (invalid || error) {
+      calc.textContent = invalid || error;
       return;
     }
     const x = {

@@ -1,6 +1,7 @@
 import { buildSync } from "esbuild";
 import "./public/pricing.js";
 import "./public/baking.js";
+import recipeMeasure from "./public/converter.js";
 import express from "express";
 import pg from "pg";
 import { DatabaseSync } from "node:sqlite";
@@ -259,7 +260,7 @@ app.post("/api", async (req, res) => {
             "Include at least one ingredient.",
           );
           const parts = items.map(() => 0),
-            measures = {};
+            measures = {}, entries = {};
           for (const line of x.lines) {
             check(
               typeof line.name === "string" &&
@@ -267,11 +268,16 @@ app.post("/api", async (req, res) => {
                 line.name.length <= 90 &&
                 Object.hasOwn(Pricing.units, line.unit),
             );
-            const label = line.name.trim(),
-              [base, factor] = Pricing.units[line.unit];
+            const label = line.name.trim();
             let j = items.findIndex(
               (t) => t.name.toLowerCase() === label.toLowerCase(),
             );
+            const amount = number(line.amount, 0.000001);
+            const override = line.override == null ? undefined : number(line.override, 1e-9);
+            if (override != null) check(Pricing.units[line.unit][0] === "ml");
+            const result = recipeMeasure(label, items[j], amount, line.unit, override);
+            check(result.value > 0, "Check the conversion for " + label);
+            const base = result.target;
             if (j < 0) {
               j = items.length;
               items.push({
@@ -287,11 +293,10 @@ app.post("/api", async (req, res) => {
             }
             check(items[j].unit === base, "Use a compatible unit for " + label);
             check(!parts[j], "Combine duplicate rows for " + label);
-            parts[j] = number(
-              number(line.amount, 0.000001) * factor,
-              0.000000001,
-            );
-            measures[j] = line.unit;
+            parts[j] = number(result.value, 1e-9);
+            const converted = Pricing.units[line.unit][0] !== base || override != null;
+            measures[j] = converted ? base : line.unit;
+            if (converted) entries[j] = { amount, unit: line.unit, override };
           }
           let inputs = {};
           for (const key of [...Object.keys(Pricing.defaults), "other"])
@@ -361,6 +366,7 @@ app.post("/api", async (req, res) => {
             bake,
             parts,
             measures,
+            entries,
             inputs,
             yield: number(x.yield, 1),
             extra: number(Pricing.extra(inputs)),
@@ -389,6 +395,7 @@ app.post("/api", async (req, res) => {
               recipe.parts[i] = convert(recipe.parts[i]);
               recipe.measures ??= {};
               recipe.measures[i] = x.unit;
+              if (recipe.entries) delete recipe.entries[i];
             }
             for (const order of orders) {
               if (!order.parts[i]) continue;
@@ -408,6 +415,8 @@ app.post("/api", async (req, res) => {
             container,
             name: name(),
             unit: x.unit,
+            gramsPerTsp: x.gramsPerTsp === null ? undefined :
+              x.gramsPerTsp === undefined ? items[i]?.gramsPerTsp : number(x.gramsPerTsp, 1e-9),
             packUnit,
             qty: number(x.qty),
             low: number(x.low),

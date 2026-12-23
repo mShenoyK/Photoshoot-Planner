@@ -7,6 +7,7 @@ globalThis.Pricing = (() => {
     L: ["ml", 1000],
     tsp: ["ml", 5],
     tbsp: ["ml", 15],
+    cup: ["ml", 240],
     pcs: ["pcs", 1],
   };
   const defaults = {

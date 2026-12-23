@@ -14,9 +14,11 @@ const kitchenWeights = [
   ["Chocolate chips", 170],
   ["Oil", 218],
   ["Honey", 340],
-  ["Baking soda", 4.8, 5],
+  ["Baking soda", 4.6, 5],
   ["Baking powder", 4, 5],
   ["Table salt", 6, 5],
+  ["Vanilla essence", 4.5, 5],
+  ["Instant yeast", 3.1, 5],
 ];
 function weightIndex(name) {
   const key = name.trim().toLowerCase();
@@ -37,6 +39,13 @@ function weightIndex(name) {
       "vegetable oil": 12,
       "bicarbonate of soda": 14,
       salt: 16,
+      vanilla: 17,
+      "vanilla extract": 17,
+      "unsalted butter": 9,
+      "salted butter": 9,
+      "all purpose flour": 3,
+      "fine salt": 16,
+      "sodium bicarbonate": 14,
     }[key] || 0
   );
 }
@@ -85,7 +94,7 @@ function openConverter(opts = {}) {
     ["g", "Grams"],
     ["kg", "kg"],
   ];
-  const index = weightIndex(opts.name || "");
+  const index = opts.custom ? 0 : weightIndex(opts.name || "");
   const target = opts.target || "ml";
   const source = opts.source || "tsp";
   const pick = Pickers.picker;
@@ -243,5 +252,31 @@ function openConverter(opts = {}) {
   };
   f.noValidate = true;
   preset();
+  if (opts.custom) {
+    f.reference.value = 5;
+    const trigger = f.reference.nextElementSibling;
+    Pickers.choices(trigger, JSON.parse(trigger.dataset.items));
+    f.weight.value = opts.custom;
+  }
   update();
 }
+
+// Keep recipe calculations identical in the form and on the server.
+function recipeMeasure(name, stock, amount, unit, override) {
+  const [base, scale] = Pricing.units[unit];
+  const suggested = Pricing.units[Pricing.suggest(name).unit][0];
+  const target = stock?.unit || (base === "pcs" || suggested === "pcs" ? base : suggested);
+  if (base === "pcs" || target === "pcs")
+    return { value: base === target ? amount : null, target };
+  const [, weight, volume = 240] = kitchenWeights[weightIndex(name)] || [];
+  const density = stock?.gramsPerTsp ? stock.gramsPerTsp / 5 : weight / volume;
+  const n = amount * scale;
+  const grams = override ?? (base === "g" ? n : density ? n * density : null);
+  const ml = base === "ml" ? n : density ? grams / density : null;
+  return {
+    target, grams, ml,
+    value: target === "g" ? grams : ml,
+    approximate: base === "ml" && !stock?.gramsPerTsp && override == null,
+  };
+}
+if (typeof module !== "undefined") module.exports = recipeMeasure;

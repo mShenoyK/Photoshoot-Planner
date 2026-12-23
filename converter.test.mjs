@@ -28,3 +28,25 @@ for (const unit of [
   assert(Math.abs(convert(grams, "g", 250, 130, 240)[unit] - 2) < 1e-9);
 }
 console.log("Cooking conversion checks passed");
+
+import "./public/pricing.js";
+import measure from "./public/converter.js";
+const quantity = runInNewContext(
+  readFileSync("public/calculator.js", "utf8") + "\nrecipeQuantity",
+);
+for (const input of ["1 1/2", "1½", "1.5", "3/2"]) assert.equal(quantity(input), 1.5);
+for (const input of ["1/0", "1/2/3", "-2", ""]) assert(Number.isNaN(quantity(input)));
+const dry = { unit: "g" }, liquid = { unit: "ml" };
+assert.equal(measure("Maida", dry, quantity("½"), "cup").value, 60);
+assert.equal(measure("Baking powder", dry, 1, "tsp").value, 4);
+assert.equal(measure("Baking soda", dry, 1, "tsp").value, 4.6);
+assert.equal(measure("Vanilla essence", liquid, 1, "tsp").grams, 4.5);
+assert.equal(measure("Vanilla essence", liquid, 1, "tsp").value, 5);
+assert.equal(measure("Vanilla essence", liquid, 9, "g").value, 10);
+assert.equal(measure("Unknown", dry, 1, "tsp").value, null);
+assert.equal(measure("Unknown", dry, 1, "tsp", 3).value, 3);
+assert.equal(measure("Unknown", liquid, 1, "tsp").value, 5);
+assert.equal(measure("Maida", { ...dry, gramsPerTsp: 3 }, 2, "tbsp").value, 18);
+assert.equal(measure("Egg", { unit: "pcs" }, 2, "tsp").value, null);
+assert.equal(measure("Sugar", undefined, 1, "cup").value, 200);
+console.log("Recipe measurement checks passed");
