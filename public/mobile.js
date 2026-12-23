@@ -29,6 +29,7 @@ function show(title, body) {
   icons();
 }
 function closeSheet(back = true) {
+  returnFromConverter = null;
   Pickers.dismiss();
   if (!modal.open) return;
   modal.close();
@@ -46,6 +47,7 @@ function closeSheet(back = true) {
 }
 function dismissSheet() {
   if (Pickers.dismiss()) return;
+  if (returnFromConverter) return returnFromConverter();
   if (saving) return;
   if (modal.querySelector(".decision")) return resumeForm();
   if (!dirty) return closeSheet();
@@ -174,6 +176,10 @@ function initMobile() {
       return;
     }
     if (modal.open) {
+      if (returnFromConverter) {
+        history.pushState({ sheet: true, page }, "");
+        return returnFromConverter();
+      }
       if (dirty || saving || modal.classList.contains("deciding")) {
         history.pushState({ sheet: true, page }, "");
         dismissSheet();

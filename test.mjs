@@ -61,14 +61,37 @@ try {
   }))
     await fill(k, v);
   assert.equal(await p.locator("[name=qty]").inputValue(), "500");
+  const pickConversion = async (title, value) => {
+    await click(title);
+    await p.getByRole("option", { name: value, exact: true }).click();
+  };
+  await click("Unit calculator");
+  await pickConversion("From", "½ cup");
+  await fill("weight", 1000);
+  await p.getByRole("button", { name: /Set stock/ }).click();
+  assert.equal(await p.locator("[name=qty]").inputValue(), "500");
   await save();
   await click("Recipes");
+  await click("Unit calculator");
+  await pickConversion("From", "¼ cup");
+  await pickConversion("Cup size", "250 ml");
+  assert.match(await p.locator("#converted").innerText(), /62[.]5 ml/);
+  await click("Done");
   await click("Recipe");
   await fill("name", "Choco");
   await p.getByLabel("Ingredient name").fill("Flo");
   await p.getByRole("option", { name: "Flour", exact: true }).click();
   assert.equal(await p.getByLabel("Ingredient name").inputValue(), "Flour");
-  await fill("p0", 120);
+  await p.locator("#lines .convertLink").click();
+  await pickConversion("From", "Cup");
+  await p.screenshot({ path: "../conversion.png" });
+  await p.getByRole("button", { name: /Use in recipe/ }).click();
+  assert.equal(await p.locator("[name=p0]").inputValue(), "120");
+  await p.locator("#lines .convertLink").click();
+  await fill("amount", 99);
+  await click("Back to recipe");
+  assert.equal(await p.locator("[name=p0]").inputValue(), "120");
+  assert.equal(await p.locator("[name=name]").inputValue(), "Choco");
   await fill("price", 10);
   await save();
   await click("Orders");

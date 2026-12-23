@@ -322,6 +322,11 @@ function cost(r) {
 function recipes() {
   return (
     heading("Recipes & pricing", "recipes", "Recipe") +
+    btn(
+      icon("calculator") + " Unit calculator",
+      "openConverter()",
+      "convertLink",
+    ) +
     (d.recipes
       .map((r, i) =>
         line(

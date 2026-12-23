@@ -115,7 +115,7 @@ function ingredient(i) {
       Pickers.picker("Unit", "unit", unitOptions(unit, null, true), unit) +
       field("Price per pack (₹)", "price", r.pending ? "" : r.price) +
       field("Stock on hand", "qty", clean((r.qty || 0) / scale)) +
-      "</div><small id=stockHelp></small>" +
+      "</div><button type=button class=convertLink>Unit calculator</button><small id=stockHelp></small>" +
       field("Low stock threshold", "low", clean((r.low || 0) / scale)) +
       "<div id=correction></div><div class=note id=packInfo aria-live=polite></div><button class=primary>Save</button></form>",
   );
@@ -127,6 +127,7 @@ function ingredient(i) {
     manualKind = !!r.container,
     manualSize = !!r.pack && !r.pending;
   function refresh() {
+    f.querySelector(".convertLink").hidden = f.unit.value === "pcs";
     const size = +f.pack.value,
       u = f.unit.value,
       kind = f.container.value.toLowerCase();
@@ -267,6 +268,22 @@ function ingredient(i) {
   f.pack.oninput = () => {
     manualSize = true;
     refresh();
+  };
+  f.querySelector(".convertLink").onclick = () => {
+    const unit = f.unit.value;
+    if (unit === "pcs") return;
+    openConverter({
+      name: f.elements.namedItem("name").value,
+      back: "ingredient",
+      target: unit,
+      action: "Set stock",
+      hint: unit,
+      accept: (u) => u === unit,
+      apply: (n) => {
+        f.qty.value = n;
+        f.qty.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+    });
   };
   f.price.oninput = refresh;
   refresh();
@@ -531,6 +548,7 @@ function formula(i) {
       "</div><small></small>";
     const input = row.querySelector("input"),
       select = row.querySelector(".pick");
+    const convert = document.createElement("button");
     let chosen = !!name;
     select.previousElementSibling.onchange = () => {
       chosen = true;
@@ -542,6 +560,7 @@ function formula(i) {
       const measure = select.previousElementSibling;
       if (!chosen || (t && baseUnit(measure.value) !== t.unit))
         measure.value = t?.unit || baseUnit(Pricing.suggest(input.value).unit);
+      convert.hidden = t?.unit === "pcs";
       Pickers.choices(select, unitOptions(null, t?.unit));
     }
     match();
@@ -550,6 +569,40 @@ function formula(i) {
       dirty = true;
       row.remove();
       update();
+    };
+    convert.type = "button";
+    convert.className = "convertLink";
+    convert.textContent = "Unit calculator";
+    row.append(convert);
+    convert.onclick = () => {
+      const amount = row.querySelector("input[type=number]"),
+        measure = select.previousElementSibling;
+      const allowed = JSON.parse(select.dataset.items).map(([id]) => id);
+      const target =
+        allowed.includes("g") && baseUnit(measure.value) !== "ml" ? "g" : "ml";
+      openConverter({
+        name: input.value,
+        back: "recipe",
+        target,
+        action: "Use in recipe",
+        hint: allowed.join(", "),
+        source:
+          measure.value === "mg"
+            ? "g"
+            : amount.value &&
+                ["g", "kg", "ml", "L", "tsp", "tbsp"].includes(measure.value)
+              ? measure.value
+              : "tsp",
+        amount: measure.value === "mg" ? +amount.value / 1000 : amount.value,
+        accept: (u) => allowed.includes(u),
+        apply: (n, u) => {
+          chosen = true;
+          measure.value = u;
+          Pickers.choices(select, JSON.parse(select.dataset.items));
+          amount.value = n;
+          amount.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+      });
     };
     Pickers.pantry(input);
     rows.append(row);
