@@ -73,6 +73,23 @@ try {
   await save();
   await click("Recipes");
   await click("Unit calculator");
+  for (const width of [320, 1280, 375]) {
+    await p.setViewportSize({ width, height: 812 });
+    const header = p.locator(".sheetHead");
+    await header.evaluate(el => Promise.all(el.parentElement.getAnimations().map(a => a.finished)));
+    const [row, back, arrow, title] = await Promise.all(
+      [header, header.locator("button"), header.locator("svg"), header.locator("h2")]
+        .map(locator => locator.boundingBox()),
+    );
+    const middle = box => box.y + box.height / 2;
+    assert(back.x - row.x <= 20);
+    assert.equal(back.width, 44);
+    assert.equal(back.height, 44);
+    assert(Math.abs(arrow.x + arrow.width / 2 - back.x - 22) < 1);
+    assert(Math.abs(middle(arrow) - middle(back)) < 1);
+    assert(Math.abs(middle(title) - middle(back)) < 1);
+    assert(Math.abs(title.x - back.x - back.width - 12) < 1);
+  }
   await pickConversion("From", "¼ cup");
   await pickConversion("Cup size", "250 ml");
   assert.match(await p.locator("#converted").innerText(), /62[.]5 ml/);

@@ -586,6 +586,19 @@ dialog {
   width: 44px;
   height: 44px;
 }
+/* The calculator moves its back button before the title. Keep the drag
+   handle out of that row's spacing at every viewport size. */
+dialog > .sheetHead:has(> button + h2) {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.sheetHead:has(> button + h2) > .grip {
+  position: absolute;
+}
+dialog > .sheetHead.row:first-child:has(> button + h2) > button {
+  padding: 0;
+  transform: none;
+}
 .sheetFoot {
   margin-top: 16px;
 }
