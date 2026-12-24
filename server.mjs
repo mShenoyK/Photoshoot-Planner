@@ -222,6 +222,30 @@ app.post("/api", async (req, res) => {
         arr[i ?? arr.length] = obj;
       };
       switch (action) {
+        case "catalogue": {
+          const line = (value, limit, required = true) => {
+            check(typeof value === "string" && value.length <= limit &&
+              (!required || value.trim()), "Check your menu details.");
+            return value.trim();
+          };
+          check(Array.isArray(x.items) && x.items.length <= 60);
+          d.catalogue = {
+            note: line(x.note, 42),
+            contact: line(x.contact, 36),
+            items: x.items.map(item => {
+              check(typeof item.available === "boolean" &&
+                Number.isFinite(item.price) && item.price >= 0.01 &&
+                item.price <= 999999 && Number(item.price.toFixed(2)) === item.price,
+                "Enter a valid pack price.");
+              return {
+                available: item.available, price: item.price,
+                name: line(item.name, 90), quantity: line(item.quantity, 24),
+                highlight: line(item.highlight, 110, false),
+              };
+            }),
+          };
+          break;
+        }
         case "chat": {
           check(
             typeof x.question === "string" &&
@@ -587,6 +611,7 @@ app.post("/api", async (req, res) => {
       }
     }
     if (action === "login" || action === "setup") remember(req, res, profiles, who);
+    d.catalogue ??= { note: "Pre-order on WhatsApp", contact: "9945046089", items: [] };
     d.chat = d.conversations[who] ?? [];
     delete d.conversations;
     delete d.accounts;

@@ -72,6 +72,24 @@ try {
   assert.equal(await p.locator("[name=qty]").inputValue(), "500");
   await save();
   await click("Recipes");
+  await click("Menu & catalogue");
+  await click("+ Custom variety");
+  await fill("variety", "Almond oats");
+  await fill("quantity", "6 cookies");
+  await fill("total", 180);
+  await fill("highlight", "Rolled oats");
+  await click("Preview & download");
+  const menuCanvas = p.locator(".catalogue canvas");
+  await p.getByText("Download JPEG", {exact:true}).waitFor();
+  assert.equal(await menuCanvas.getAttribute("width"), "1080");
+  assert.equal(await menuCanvas.getAttribute("height"), "1920");
+  await click("A4 PDF");
+  await p.getByText("Download PDF", {exact:false}).waitFor();
+  await click("Save menu");
+  await p.locator("dialog").waitFor({ state:"hidden" });
+  await click("Menu & catalogue");
+  assert.equal(await p.locator("[name=variety]").inputValue(), "Almond oats");
+  await click("Close");
   await click("Unit calculator");
   for (const width of [320, 1280, 375]) {
     await p.setViewportSize({ width, height: 812 });

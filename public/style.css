@@ -1045,3 +1045,34 @@ button.convertLink[hidden] {
 .profiles button[aria-pressed=true] {
   box-shadow: inset 0 0 0 1px #89432d;
 }
+
+.menuLaunch {
+  color: #59280f;
+  background: #f4b65f;
+  border-color: #f4b65f;
+  margin: 6px 8px 12px 0;
+  min-height: 44px;
+  font-size: 14px;
+}
+.catalogue [hidden] { display: none; }
+.menuIntro, .menuAdd { display: flex; align-items: center; gap: 12px; }
+.menuIntro { margin-bottom: 16px; }
+.menuIntro img { width: 30%; border-radius: 50%; }
+.menuIntro p { margin: 5px 0; }
+.menuAdd { align-items: end; margin: 16px 0 10px; }
+.menuAdd label { min-width: 0; flex: 1; }
+.menuAdd select, .menuAdd button { margin-bottom: 0; height: 48px; }
+.menuAdd button { padding: 10px; }
+.addCustom { width: 100%; margin-bottom: 10px; }
+.menuCard { padding: 14px; background: #fff2df; border-radius: 16px; margin-bottom: 12px; }
+.menuCard .row { margin-bottom: 10px; }
+.menuCard .row label { display:flex; gap: 8px; align-items:center; }
+.menuCard input[type=checkbox] { accent-color:#59280f; width:20px; height:20px; margin:0; }
+.menuCard .row button { padding: 10px; color:#9e3227; font-size:14px; }
+.menuCard > label:last-child input { margin-bottom:0; }
+.menuFormats { margin:12px 0; }
+.menuFormats button { padding:12px 4px; }
+.menuFormats [aria-pressed=true] { background:#f4b65f; color:#59280f; }
+.menuOutput canvas { display:block; max-width:100%; max-height:55svh; margin: 0 auto; border:1px solid #eadccd; border-radius:8px; }
+.menuPager { margin-top:12px; }
+.downloads a { display:block; text-align:center; margin-top:12px; border-radius:14px; padding:14px; background:#59280f; color:#fff9ef; text-decoration:none; }

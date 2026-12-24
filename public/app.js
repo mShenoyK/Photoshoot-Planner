@@ -316,6 +316,7 @@ function cost(r) {
 function recipes() {
   return (
     heading("Recipes & pricing", "recipes", "Recipe") +
+    btn(icon("book-open") + " Menu & catalogue", "Catalogue.open()", "menuLaunch") +
     btn(
       icon("calculator") + " Unit calculator",
       "openConverter()",
