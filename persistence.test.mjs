@@ -40,7 +40,11 @@ async function call(action, params = {}, expected = 200) {
     body: JSON.stringify({ action, version, ...params }),
   });
   assert.equal(res.status, expected, action);
-  cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+  cookie =
+    res.headers
+      .getSetCookie()
+      .find((v) => v.startsWith("sid="))
+      ?.split(";")[0] ?? cookie;
   const data = await res.json();
   version = data.version ?? version;
   assert(!data.accounts && !data.conversations);
@@ -98,7 +102,7 @@ try {
     name: "Soda cookies",
     lines: [{ name: "Baking Soda", amount: 1, unit: "tsp" }],
   };
-  await call("formula", { x: soda });
+
   const p = {
     name: "Baking Soda",
     unit: "ml",
@@ -107,7 +111,8 @@ try {
     price: 40,
     low: 5,
   };
-  await call("items", { i: 1, x: p });
+  await call("items", { x: p });
+  await call("formula", { x: soda });
   await call("orders", {
     x: { name: "Booked soda", recipe: 2, qty: 10, price: 20, date },
   });
@@ -165,6 +170,38 @@ try {
     +(24 + 1.2 * 0.76 * Baking.rate(0)).toFixed(2),
   );
   assert.equal(priced.orders[3].total, 750);
+  const firstCustomer = { name: "First", qty: 4, price: 15, date };
+  const secondCustomer = { ...box, name: "Second" };
+  const batch = { recipe: 0, customers: [firstCustomer, secondCustomer] };
+  await call(
+    "orders",
+    {
+      x: {
+        ...batch,
+        customers: [firstCustomer, { ...secondCustomer, boxes: 0 }],
+      },
+    },
+    400,
+  );
+  const grouped = await call("orders", { x: batch });
+  assert.equal(grouped.orders.length, 6);
+  assert.equal(grouped.orders[4].total, 60);
+  assert.equal(grouped.orders[5].total, 118.5);
+  const changedOrder = await call("orders", {
+    i: 4,
+    x: { ...firstCustomer, recipe: 0, qty: 6 },
+  });
+  assert.equal(changedOrder.orders.length, 6);
+  assert.equal(changedOrder.orders[4].parts[0], 12);
+  assert.equal(changedOrder.items[0].qty, 36);
+  await call("orders", { i: 2, x: { ...box, boxes: 1 } }, 400);
+  const correctedOrder = await call("orders", {
+    i: 2,
+    x: { ...box, boxPrice: 50 },
+  });
+  assert.equal(correctedOrder.orders[2].status, "Baking");
+  assert.equal(correctedOrder.orders[2].total, 150);
+  assert.equal(correctedOrder.items[0].qty, 36);
   await call("expenses", { x: { name: "Delivery", amount: 10, date } });
   await call("tasks", { x: { name: "Clean", date } });
   const saved = await call("chat", {
@@ -183,14 +220,14 @@ try {
     pin: "065432",
     confirmPin: "065432",
   };
-  await call("register", { ...invite, invite: "567890" }, 400);
-  await call("register", { ...invite, confirmPin: "000000" }, 400);
-  const other = await call("register", invite);
+  await call("register", invite, 403);
+  await call("login", { user: invite.user, pin: invite.invite });
+  await call("setup", { ...invite, confirmPin: "000000" }, 400);
+  const other = await call("setup", invite);
   assert.equal(other.who, "Mohith");
   await stop();
   await start();
-  await call("register", invite, 400);
-  await call("register", { ...invite, invite: invite.pin }, 400);
+  await call("login", { user: invite.user, pin: invite.invite }, 400);
   await call("login", { user: invite.user, pin: invite.pin });
   assert.deepEqual(other.chat, []);
   assert.deepEqual(other.orders, saved.orders);

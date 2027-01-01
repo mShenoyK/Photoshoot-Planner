@@ -33,11 +33,12 @@ try {
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  const start = await p.request.post(url+"/api",{data:{action:"login",user:"Prathiksha",pin:"126543"}});
   const r = await p.request.post(url + "/api", {
     data: {
-      action: "register",
+      action: "setup",
+      version: (await start.json()).version,
       user: "Prathiksha",
-      invite: "126543",
       pin: "001122",
       confirmPin: "001122",
     },

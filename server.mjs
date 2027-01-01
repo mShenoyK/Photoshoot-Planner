@@ -197,13 +197,13 @@ app.post("/api", async (req, res) => {
       const stale = "Records changed. Reload before saving.";
       check(version === row.version, stale);
       check(i === undefined || (Number.isInteger(i) && i >= 0));
-      const name = () => {
+      const name = (x = req.body.x) => {
         check(
           typeof x.name === "string" && x.name.trim() && x.name.length <= 90,
         );
         return x.name.trim();
       };
-      const date = () => {
+      const date = (x = req.body.x) => {
         check(
           /^\d{4}-\d\d-\d\d$/.test(x.date) &&
             new Date(x.date).toISOString().startsWith(x.date),
@@ -497,45 +497,94 @@ app.post("/api", async (req, res) => {
           });
           break;
         case "orders": {
-          let r = recipes[x.recipe];
-          check(Number.isInteger(x.recipe) && r);
-          const boxed = Object.hasOwn(x, "boxes");
-          const whole = (v) => {
-            check(Number.isInteger(v), "Enter whole quantities.");
-            return number(v, 1);
-          };
-          const boxes = boxed ? whole(x.boxes) : 0,
-            perBox = boxed ? whole(x.perBox) : 1;
-          const rate = boxed ? number(x.boxPrice, 0.01) : number(x.price);
-          if (boxed)
-            check(
-              +rate.toFixed(2) === rate,
-              "Use up to two decimal places for the box price.",
+          const prior = orders[i];
+          check(
+            i === undefined || (prior && prior.status !== "Cancelled"),
+            "This order cannot be edited.",
+          );
+          const buildOrder = (x) => {
+            let r = recipes[x.recipe];
+            check(Number.isInteger(x.recipe) && r);
+            const boxed = Object.hasOwn(x, "boxes");
+            const whole = (v) => {
+              check(Number.isInteger(v), "Enter whole quantities.");
+              return number(v, 1);
+            };
+            const boxes = boxed ? whole(x.boxes) : 0,
+              perBox = boxed ? whole(x.perBox) : 1;
+            const rate = boxed ? number(x.boxPrice, 0.01) : number(x.price);
+            if (boxed)
+              check(
+                +rate.toFixed(2) === rate,
+                "Use up to two decimal places for the box price.",
+              );
+            const qty = boxed ? whole(boxes * perBox) : whole(x.qty);
+            const missing = r.parts.flatMap((n, j) =>
+              n && items[j].pending ? [j] : [],
             );
-          const qty = boxed ? whole(boxes * perBox) : whole(x.qty);
-          const missing = r.parts.flatMap((n, j) =>
-            n && items[j].pending ? [j] : [],
-          );
-          const parts = r.parts.map((n) => (n * qty) / r.yield);
-          let cost = parts.reduce(
-            (s, n, j) => s + (n * items[j].price) / items[j].pack,
-            (r.extra * qty) / r.yield,
-          );
-          orders.push({
-            date: date(),
-            name: name(),
-            cookie: r.name,
-            recipe: x.recipe,
-            ...(boxed ? { boxes, perBox, boxPrice: rate } : {}),
-            price: rate / perBox,
-            qty,
-            parts,
-            ...(missing.length
-              ? { missing, knownCost: cost, cost: null }
-              : { cost: +cost.toFixed(2) }),
-            total: +(rate * (boxed ? boxes : qty)).toFixed(2),
-            status: "Booked",
-          });
+            const parts = r.parts.map((n) => (n * qty) / r.yield);
+            let cost = parts.reduce(
+              (s, n, j) => s + (n * items[j].price) / items[j].pack,
+              (r.extra * qty) / r.yield,
+            );
+            const same =
+              prior && prior.recipe === x.recipe && prior.qty === qty;
+            if (prior && prior.status !== "Booked")
+              check(
+                same &&
+                  (prior.boxes ?? 0) === boxes &&
+                  (prior.perBox ?? 1) === perBox,
+                "Stock already deducted. Only customer, date and selling price can change.",
+              );
+            return {
+              date: date(x),
+              name: name(x),
+              cookie: same ? prior.cookie : r.name,
+              recipe: x.recipe,
+              ...(boxed ? { boxes, perBox, boxPrice: rate } : {}),
+              price: rate / perBox,
+              qty,
+              ...(same
+                ? {
+                    parts: prior.parts,
+                    cost: prior.cost,
+                    missing: prior.missing,
+                    knownCost: prior.knownCost,
+                    units: prior.units,
+                  }
+                : {
+                    parts,
+                    ...(missing.length
+                      ? { missing, knownCost: cost, cost: null }
+                      : { cost: +cost.toFixed(2) }),
+                  }),
+              total: +(rate * (boxed ? boxes : qty)).toFixed(2),
+              status: prior?.status ?? "Booked",
+            };
+          };
+          const batch = Object.hasOwn(x, "customers");
+          if (batch)
+            check(
+              !prior && Array.isArray(x.customers) && x.customers.length >= 2,
+              "Include at least two customers.",
+            );
+          const records = batch
+            ? x.customers.map((customer) =>
+                buildOrder({ ...customer, recipe: x.recipe }),
+              )
+            : [buildOrder(x)];
+          for (const record of records) {
+            const index = i ?? orders.length;
+            orders[index] = record;
+            d.history.push({
+              at: new Date(),
+              who,
+              action,
+              i: index,
+              record,
+              ...(prior ? { previous: prior } : {}),
+            });
+          }
           break;
         }
         case "advance": {
@@ -585,7 +634,7 @@ app.post("/api", async (req, res) => {
           i: i ?? recipes.length - 1,
           record: recipes[i ?? recipes.length - 1],
         });
-      else if (action !== "chat")
+      else if (action !== "chat" && action !== "orders")
         d.history.push({
           at: new Date(),
           who,

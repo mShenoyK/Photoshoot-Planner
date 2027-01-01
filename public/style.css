@@ -1076,3 +1076,27 @@ button.convertLink[hidden] {
 .menuOutput canvas { display:block; max-width:100%; max-height:55svh; margin: 0 auto; border:1px solid #eadccd; border-radius:8px; }
 .menuPager { margin-top:12px; }
 .downloads a { display:block; text-align:center; margin-top:12px; border-radius:14px; padding:14px; background:#59280f; color:#fff9ef; text-decoration:none; }
+
+.customerCard {
+  border: 1px solid #eadccd;
+  border-radius: 18px;
+  padding: 14px;
+  margin: 0 0 14px;
+  background: #fffaf4;
+}
+.customerCard .row {
+  margin-bottom: 8px;
+}
+.customerCard .remove {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.customerCard .subtotal p {
+  margin: 0;
+}
+.orderForm .add {
+  width: 100%;
+}
+.orderForm input[readonly] {
+  background: #f4ece4;
+}
