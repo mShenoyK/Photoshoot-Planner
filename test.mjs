@@ -211,6 +211,13 @@ try {
   await fill("name", "Clean");
   await save();
   await click("Ask");
+  await fill(
+    "q",
+    "Is my current pricing strategy working out? Whether to fix the cost per 100 grams or fix the cost to back track the weight per box?",
+  );
+  await click("Send");
+  await p.getByText(/Set a minimum selling price per 100 g/).waitFor();
+  assert.match(await p.locator(".chat").innerText(), /1 delivered orders? /);
   await click("Profit this month");
   await p.getByText(/₹100 net/).waitFor();
   for (let name of [

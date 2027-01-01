@@ -29,3 +29,13 @@ Run node mobile.test.mjs to exercise the phone and desktop layouts, touch dismis
 The preset uses the [Bosch HBF011BR1I specification](https://media3.bosch-home.com/Documents/specsheet/en-IN/HBF011BR1I.pdf) and its 2,850 W connection rating. Enter actual preheat minutes once per batch. Zero assumes an already hot oven. Baking minutes use the midpoint per load. The heater fraction defaults to an assumed 40% at 180 °C and scales with temperature above 25 °C up to 100%. Mode is a recipe note. For better accuracy enter metered kWh for the entire batch.
 
 The [MESCOM schedule](https://mescom.karnataka.gov.in/uploads/media_to_upload1753185199.pdf) supplies base energy charges for FY 2025–26 through 2027–28. The server applies the fiscal year in India when saving a recipe. Reopen and save to update a saved rate. Use a custom bill rate for other periods or adjustments. The oven and refrigerator share the rate. Check the tariff category on your bill.
+
+## Ask and advice
+
+Ask computes factual replies and pricing scenarios locally from the latest signed-in records. Recommendations are separated from recorded results. A box scenario assumes the saved baked weight and recipe costs, with no extra per-box fee. Delivered orders are evaluated by due date. Current recipe margins and weights are comparisons, not historical measurements.
+
+Compatible browsers can use the built-in Prompt API for optional on-device commentary. When the browser offers a model download, the user can enable it on Ask. Without a model the record analysis and built-in suggestions still work.
+
+For optional remote advice on other devices, set OPENAI_API_KEY as a private Render environment variable and optionally OPENAI_MODEL (default gpt-4.1-mini). Enabling this sends the advice question, previous advice question if applicable and a summary of relevant records to the OpenAI Responses API with store disabled. This may incur API charges. Do not put keys in the repository. Timeouts and missing credentials leave the local answer intact.
+
+Run node advice.test.mjs for pricing, missing-data and simulated model tests.

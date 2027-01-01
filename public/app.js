@@ -710,37 +710,112 @@ const prompts = [
   "Profit this month",
   "Sales trend",
   "Best sellers",
+  "Is my pricing working? Price per 100 g or per box?",
 ];
-function assistant() {
-  return `<h1>Ask Biscuddle</h1><p>Answers from your bakery records</p><div class=wrap>${prompts.map((p, i) => btn(p, `ask(prompts[${i}])`)).join("")}</div><div class=chat>${chat.map(([q, a]) => `<div class="question panel">${esc(q)}</div><div class=panel>${esc(a)}</div>`).join("")}</div><div class=hero>${askBox()}</div>`;
+async function modelStatus() {
+  const box = document.querySelector("#modelStatus");
+  if (!box) return;
+  let state;
+  try {
+    state = await globalThis.LanguageModel?.availability();
+  } catch {}
+  if (state === "available")
+    box.innerHTML = "<small>On-device AI available for advice.</small>";
+  else if (state === "downloadable" || state === "downloading") {
+    box.innerHTML =
+      "<button type=button>Enable on-device AI</button><small>Your browser may download a large model. Use Wi-Fi.</small>";
+    box.querySelector("button").onclick = async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = "Preparing model…";
+      try {
+        const m = await LanguageModel.create();
+        m.destroy();
+        modelStatus();
+      } catch {
+        box.textContent =
+          "Could not enable on-device AI. Record-based guidance is still available.";
+      }
+    };
+  } else
+    box.innerHTML = d.cloudAdvice
+      ? "<small>AI advice uses OpenAI with your question and record summary.</small>"
+      : "<small>Record-based guidance available. Live AI is unavailable on this device.</small>";
 }
+function assistant() {
+  queueMicrotask(modelStatus);
+  return `<h1>Ask Biscuddle</h1><p>Facts from your bakery records. Ask for advice to compare options.</p><label style="display:flex;align-items:center;gap:8px;min-height:44px"><input type=checkbox id=adviceMode style="width:20px;height:20px;margin:0"> Include advice with my next question</label><div id=modelStatus></div><div class=wrap>${prompts.map((p, i) => btn(p, `ask(prompts[${i}])`)).join("")}</div><div class=chat>${chat.map(([q, a]) => `<div class="question panel">${esc(q)}</div><div class=panel>${esc(a)}</div>`).join("")}</div><div class=hero>${askBox()}</div>`;
+}
+let asking = false;
 async function ask(q) {
-  if (!q.trim()) return;
-  if (!(await api("read"))) return;
-  const reply = answer(q.toLowerCase());
-  if (!(await api("chat", { x: { question: q, answer: reply, topic } })))
-    return;
-  go(6);
-  window.scrollTo(0, document.body.scrollHeight);
+  if (!q.trim() || asking) return;
+  const force = !!document.querySelector("#adviceMode")?.checked;
+  asking = true;
+  try {
+    if (!(await api("read"))) return;
+    const previous = chat.at(-1),
+      lower = q.trim().toLowerCase();
+    const kind = BakeryAdvice.intent(
+      force ? "advise me " + lower : lower,
+      previous,
+    );
+    let reply,
+      coach = false;
+    if (kind) {
+      topic = "advice-" + kind;
+      const range = questionRange(lower);
+      const report = BakeryAdvice.report(d, q, range, kind, money, today());
+      const pending = document.createElement("p");
+      pending.setAttribute("role", "status");
+      pending.textContent = "Reviewing your records…";
+      main.querySelector("form [name=q]")?.closest("form").before(pending);
+      const currentUser = d.who,
+        currentVersion = d.version;
+      const model = await deviceAdvice(q, report, previous);
+      pending.remove();
+      if (d?.who !== currentUser || d?.version !== currentVersion) return;
+      coach = !model;
+      reply =
+        "From your records\n" +
+        report.facts +
+        "\n\nGeneral guidance\n" +
+        report.tip +
+        (model ? "\n\nOn-device AI advice\n" + model : "");
+    } else reply = answer(lower);
+    if (
+      !(await api("chat", { x: { question: q, answer: reply, topic, coach } }))
+    )
+      return;
+    go(6);
+    const bubbles = main.querySelectorAll(".chat .question");
+    bubbles[bubbles.length - 1]?.scrollIntoView({ block: "start" });
+  } finally {
+    asking = false;
+  }
+}
+function questionRange(q) {
+  const now = today(),
+    current = now.slice(0, 7);
+  return (
+    q.match(/[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?/)?.[0] ||
+    (q.includes("tomorrow")
+      ? shift(now, 1)
+      : q.includes("yesterday")
+        ? shift(now, -1)
+        : q.includes("today")
+          ? now
+          : q.includes("last month")
+            ? shift(current + "-01", -1).slice(0, 7)
+            : q.includes("this month")
+              ? current
+              : "")
+  );
 }
 let topic = "";
 function answer(q) {
   const now = today(),
     current = now.slice(0, 7),
     last = shift(current + "-01", -1).slice(0, 7),
-    range =
-      q.match(/[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?/)?.[0] ||
-      (q.includes("tomorrow")
-        ? shift(now, 1)
-        : q.includes("yesterday")
-          ? shift(now, -1)
-          : q.includes("today")
-            ? now
-            : q.includes("last month")
-              ? last
-              : q.includes("this month")
-                ? current
-                : "");
+    range = questionRange(q);
   let found = (t) =>
       (" " + q.replace(/[?!,]/g, " ") + " ").includes(
         " " + t.name.toLowerCase() + " ",

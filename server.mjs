@@ -1,3 +1,4 @@
+import { coaching } from "./coaching.mjs";
 import { buildSync } from "esbuild";
 import "./public/pricing.js";
 import "./public/baking.js";
@@ -257,7 +258,25 @@ app.post("/api", async (req, res) => {
               x.topic.length < 50,
           );
           const log = (d.conversations[who] ??= []);
-          log.push([x.question, x.answer, x.topic, new Date()]);
+          let answer = x.answer;
+          if (
+            x.coach === true &&
+            x.topic.startsWith("advice-") &&
+            env.OPENAI_API_KEY
+          ) {
+            if (!session.coachingAt || Date.now() - session.coachingAt > 5000) {
+              session.coachingAt = Date.now();
+              const suggestion = await coaching(
+                x.question,
+                x.answer.split("\n\nGeneral guidance")[0],
+                log.at(-1)?.[2]?.startsWith("advice-")
+                  ? log.at(-1)[0]
+                  : undefined,
+              );
+              if (suggestion) answer += "\n\nAI advice\n" + suggestion;
+            }
+          }
+          log.push([x.question, answer, x.topic, new Date()]);
           break;
         }
         case "createAccount": {
@@ -671,7 +690,7 @@ app.post("/api", async (req, res) => {
     d.chat = d.conversations[who] ?? [];
     delete d.conversations;
     delete d.accounts;
-    res.json({ ...d, version: row.version, who, profiles, isAdmin: who === admin });
+    res.json({ ...d, cloudAdvice: !!env.OPENAI_API_KEY, version: row.version, who, profiles, isAdmin: who === admin });
   } catch (e) {
     res
       .status(400)
