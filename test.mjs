@@ -135,24 +135,26 @@ try {
   await fill("qty", 12);
   await save();
   await click("Bulk orders");
-  const cards=p.locator(".customerCard");
+  const cards = p.locator(".customerCard");
   await click("+ Add customer");
   await cards.last().getByText("Remove").click();
-  assert.equal(await cards.count(),2);
+  assert.equal(await cards.count(), 2);
   await cards.first().locator("[name=name]").fill("Maya");
-  await cards.first().locator("[name=qty]").fill("3");
+  assert.equal(await cards.first().locator("input").count(), 2);
+  assert.equal(await p.locator("dialog [name=date]").count(), 1);
+  await cards.first().locator("[name=boxes]").fill("3");
   await cards.last().locator("[name=name]").fill("Ria");
-  await cards.last().getByText("Boxes",{exact:true}).click();
-  await cards.last().locator("[name=perBox]").fill("6");
-  await cards.last().locator("[name=boxPrice]").fill("55");
-  await p.getByText("2 orders · 9 cookies · ₹85").waitFor();
+  await fill("perBox", 6);
+  await fill("boxPrice", 55);
+  await p.getByText("2 orders · 4 boxes · 24 cookies · ₹220").waitFor();
+  await p.screenshot({ path: "../sharedbulk.png" });
   await click("Save orders");
-  await p.getByRole("button",{name:/Ria/}).click();
+  await p.getByRole("button", { name: /Ria/ }).click();
   await click("Edit order");
-  assert.equal(await p.locator("[name=boxPrice]").inputValue(),"55");
-  await fill("boxes",2);
+  assert.equal(await p.locator("[name=boxPrice]").inputValue(), "55");
+  await fill("boxes", 2);
   await click("Save changes");
-  await p.getByRole("button",{name:/Ria.*110/}).waitFor();
+  await p.getByRole("button", { name: /Ria.*110/ }).waitFor();
   for (let action of [
     "Start baking & deduct stock",
     "Mark ready",

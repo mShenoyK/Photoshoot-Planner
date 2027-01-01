@@ -170,9 +170,15 @@ try {
     +(24 + 1.2 * 0.76 * Baking.rate(0)).toFixed(2),
   );
   assert.equal(priced.orders[3].total, 750);
-  const firstCustomer = { name: "First", qty: 4, price: 15, date };
-  const secondCustomer = { ...box, name: "Second" };
-  const batch = { recipe: 0, customers: [firstCustomer, secondCustomer] };
+  const firstCustomer = { name: "First", boxes: 2 };
+  const secondCustomer = { name: "Second", boxes: 3 };
+  const batch = {
+    recipe: 0,
+    date,
+    perBox: 4,
+    boxPrice: 39.5,
+    customers: [firstCustomer, secondCustomer],
+  };
   await call(
     "orders",
     {
@@ -185,11 +191,17 @@ try {
   );
   const grouped = await call("orders", { x: batch });
   assert.equal(grouped.orders.length, 6);
-  assert.equal(grouped.orders[4].total, 60);
+  assert.equal(grouped.orders[4].total, 79);
+  for (const o of grouped.orders.slice(4)) {
+    assert.equal(o.date, date);
+    assert.equal(o.recipe, 0);
+    assert.equal(o.perBox, 4);
+    assert.equal(o.boxPrice, 39.5);
+  }
   assert.equal(grouped.orders[5].total, 118.5);
   const changedOrder = await call("orders", {
     i: 4,
-    x: { ...firstCustomer, recipe: 0, qty: 6 },
+    x: { name: firstCustomer.name, date, price: 15, recipe: 0, qty: 6 },
   });
   assert.equal(changedOrder.orders.length, 6);
   assert.equal(changedOrder.orders[4].parts[0], 12);

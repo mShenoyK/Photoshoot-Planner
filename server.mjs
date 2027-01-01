@@ -570,7 +570,14 @@ app.post("/api", async (req, res) => {
             );
           const records = batch
             ? x.customers.map((customer) =>
-                buildOrder({ ...customer, recipe: x.recipe }),
+                buildOrder({
+                  name: customer.name,
+                  boxes: customer.boxes,
+                  recipe: x.recipe,
+                  date: x.date,
+                  perBox: x.perBox,
+                  boxPrice: x.boxPrice,
+                }),
               )
             : [buildOrder(x)];
           for (const record of records) {

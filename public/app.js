@@ -381,7 +381,7 @@ function orderForm(i, bulk) {
     bulk ? "Bulk orders" : original ? "Edit order" : "New order",
     "<form class=orderForm>" +
       (bulk
-        ? "<small>Choose one recipe. Each customer gets a separate order.</small>"
+        ? "<small>Enter the shared details once. Each customer gets a separate order.</small>"
         : "") +
       Pickers.picker(
         "Recipe",
@@ -391,6 +391,13 @@ function orderForm(i, bulk) {
       ) +
       (locked
         ? "<small>Stock has been deducted. You can edit customer details, the date and selling price.</small>"
+        : "") +
+      (bulk
+        ? field("Due date", "date", page === 2 ? date : today(), "date") +
+          "<div class=pair>" +
+          field("Cookies per box", "perBox", "") +
+          field("Selling price per box (₹)", "boxPrice", "") +
+          "</div><h3>Customer details</h3>"
         : "") +
       "<div id=customers></div>" +
       (bulk
@@ -411,14 +418,43 @@ function orderForm(i, bulk) {
       data[el.name] = el.type === "number" ? +el.value : el.value;
     return data;
   };
+  const shared = () => ({
+    date: form.date.value,
+    perBox: +form.perBox.value,
+    boxPrice: +form.boxPrice.value,
+  });
   function update() {
-    let count = 0,
-      value = 0;
-    [...rows.children].forEach((row, j) => {
-      if (bulk) {
+    if (bulk) {
+      const { perBox, boxPrice } = shared();
+      const counts = [...rows.children].map((row, j) => {
         row.querySelector("strong").textContent = "Customer " + (j + 1);
-        row.querySelector(".remove").disabled = rows.children.length <= 2;
-      }
+        row.querySelector(".remove").hidden = rows.children.length <= 2;
+        return +input(row, "boxes").value;
+      });
+      const boxes = counts.reduce((a, b) => a + b, 0);
+      const valid = (n) => Number.isInteger(n) && n > 0;
+      const summary = form.querySelector("#batchTotal");
+      summary.textContent = !counts.every(valid)
+        ? "Enter whole boxes for each customer."
+        : !valid(perBox)
+          ? "Enter cookies per box."
+          : !(boxPrice > 0)
+            ? "Enter the selling price per box."
+            : counts.length +
+              " orders · " +
+              boxes +
+              " boxes · " +
+              boxes * perBox +
+              " cookies · " +
+              money(boxes * boxPrice);
+      if (Pricing.pending(chosen(), d.items))
+        summary.insertAdjacentHTML(
+          "beforeend",
+          "<small>Complete missing pack prices in Inventory before baking.</small>",
+        );
+      return;
+    }
+    [...rows.children].forEach((row) => {
       const x = read(row),
         boxed = "boxes" in x,
         qty = boxed ? x.boxes * x.perBox : x.qty,
@@ -441,8 +477,6 @@ function orderForm(i, bulk) {
           : "Enter a whole number of cookies.";
         return;
       }
-      count += qty;
-      value += +total.toFixed(2);
       const amount =
         boxed && !x.boxPrice
           ? "Enter the selling price per box"
@@ -460,21 +494,31 @@ function orderForm(i, bulk) {
           ? "<small>Complete missing pack prices in Inventory before baking.</small>"
           : "");
     });
-    if (bulk)
-      form.querySelector("#batchTotal").textContent =
-        rows.children.length +
-        " orders · " +
-        count +
-        " cookies · " +
-        money(value);
   }
   function add(r = {}) {
     const row = document.createElement("section");
-    if (bulk) row.className = "customerCard";
+    if (bulk) {
+      row.className = "customerCard";
+      row.innerHTML =
+        "<div class=row><strong></strong><button type=button class=remove>Remove</button></div><div class=pair>" +
+        field("Name", "name", "", "text", "maxlength=90") +
+        field("Number of boxes", "boxes", 1) +
+        "</div>";
+      const boxes = input(row, "boxes");
+      boxes.min = boxes.step = 1;
+      boxes.inputMode = "numeric";
+      row.querySelector(".remove").onclick = () => {
+        if (rows.children.length > 2) {
+          row.remove();
+          dirty = true;
+          update();
+        }
+      };
+      rows.append(row);
+      update();
+      return row;
+    }
     row.innerHTML =
-      (bulk
-        ? "<div class=row><strong></strong><button type=button class=remove>Remove</button></div>"
-        : "") +
       field("Customer & notes", "name", r.name, "text", "maxlength=90") +
       field(
         "Due date",
@@ -525,40 +569,34 @@ function orderForm(i, bulk) {
         mode(Boolean(j));
       };
     });
-    if (bulk)
-      row.querySelector(".remove").onclick = () => {
-        if (rows.children.length > 2) {
-          row.remove();
-          dirty = true;
-          update();
-        }
-      };
     mode(!!r.boxes);
     return row;
   }
   add(original);
   if (bulk) {
+    form.perBox.min = form.perBox.step = 1;
+    form.perBox.inputMode = "numeric";
+    form.boxPrice.min = form.boxPrice.step = "0.01";
     add();
     form.querySelector(".add").onclick = () => {
-      const first = rows.firstElementChild;
-      const row = add({ date: input(first, "date").value });
+      const row = add();
       dirty = true;
       input(row, "name").focus();
     };
-  }
-  form.recipe.oninput = () => {
-    for (const row of rows.children) {
-      input(row, "price").value = chosen().price || "";
-      input(row, "boxPrice").value = "";
-    }
-  };
+  } else
+    form.recipe.oninput = () => {
+      for (const row of rows.children) {
+        input(row, "price").value = chosen().price || "";
+        input(row, "boxPrice").value = "";
+      }
+    };
   form.oninput = form.onchange = update;
   form.onsubmit = (e) => {
     e.preventDefault();
     const customers = [...rows.children].map(read);
     const x = {
       recipe: +form.recipe.value,
-      ...(bulk ? { customers } : customers[0]),
+      ...(bulk ? { ...shared(), customers } : customers[0]),
     };
     if (!original) filter = "Open";
     api("orders", { x, i });

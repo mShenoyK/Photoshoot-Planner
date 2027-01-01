@@ -1091,9 +1091,10 @@ button.convertLink[hidden] {
   font-size: 13px;
   padding: 8px 10px;
 }
-.customerCard .subtotal p {
-  margin: 0;
-}
+.customerCard .remove[hidden] { display:none; }
+.customerCard .pair {grid-template-columns:minmax(0, 1.45fr) minmax(0, 1fr)}
+.customerCard .pair input {margin-bottom:0}
+.customerCard .row {min-height:40px}
 .orderForm .add {
   width: 100%;
 }
